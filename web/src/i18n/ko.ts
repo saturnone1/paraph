@@ -479,7 +479,7 @@ export const ko: Record<MessageKey, string> = {
   "comments.showMoreMany": "답글 {count}개 더 보기",
   "comments.originalTextDeleted": "원본 텍스트 삭제됨",
   "comments.documentComment": "문서 댓글",
-  "comments.editComment": "댓글 수정",
+  "comments.editComment": "댓글 편집",
   "comments.deleteReply": "답글 삭제",
   "comments.reply": "답글",
   "comments.replyOrMention": "답글 작성 또는 @멘션…",

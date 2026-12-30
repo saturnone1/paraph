@@ -245,3 +245,113 @@ impl Checkpoint {
         validate_doc_schema(doc).map_err(|_| conflict())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loro::{Container, ContainerTrait, ValueOrContainer};
+    use paraph_core::{export_prosemirror_json, Role, VerifiedActor, ViewProjection};
+    use serde_json::{json, Value};
+
+    /// A paragraph that one suggestion divides in two, with a new paragraph between the parts.
+    fn split_document() -> LoroDoc {
+        let doc = LoroDoc::new();
+        let paragraph =
+            |text: &str| json!({"type": "paragraph", "content": [{"type": "text", "text": text}]});
+        let content =
+            json!({"type": "doc", "content": [paragraph("Before"), paragraph("One two")]});
+        paraph_core::import_prosemirror_json(&doc, &serde_json::to_vec(&content).unwrap()).unwrap();
+        let Some(ValueOrContainer::Container(Container::List(blocks))) = doc
+            .get_map(paraph_core::ROOT_DOC_KEY)
+            .get(paraph_core::CHILDREN_KEY)
+        else {
+            panic!("document has blocks");
+        };
+        let author = VerifiedActor {
+            actor_key: "user:maya".into(),
+            display_name: "Maya".into(),
+            role: Role::Suggest,
+        };
+        let parts = [paragraph("One"), paragraph("new"), paragraph(" two")];
+        paraph_core::build_suggest_replace_blocks(
+            &doc,
+            &blocks.id(),
+            1..2,
+            &parts,
+            false,
+            &author,
+            "split",
+            1,
+        )
+        .unwrap();
+        doc.commit();
+        doc
+    }
+
+    fn content(doc: &LoroDoc) -> Value {
+        serde_json::from_slice(&export_prosemirror_json(doc, ViewProjection::Full).unwrap())
+            .unwrap()
+    }
+
+    fn decide(decisions: &mut Decisions, doc: &LoroDoc, accept: bool) -> Uuid {
+        let item = extract_open_suggestions(doc).unwrap().remove(0);
+        let (suggestion_id, revision) = (item.id, item.revision);
+        let action = if accept {
+            Resolution::Accept {
+                suggestion_id,
+                revision,
+            }
+        } else {
+            Resolution::Reject {
+                suggestion_id,
+                revision,
+            }
+        };
+        step(decisions, doc, action, None)
+    }
+
+    fn step(
+        decisions: &mut Decisions,
+        doc: &LoroDoc,
+        action: Resolution,
+        replaced: Option<Uuid>,
+    ) -> Uuid {
+        let before = doc.oplog_frontiers();
+        decisions.apply(doc, "user:owner", action).unwrap();
+        doc.commit();
+        decisions.record("user:owner".into(), before, doc.oplog_frontiers(), replaced)
+    }
+
+    #[test]
+    fn a_block_decision_can_be_undone_and_made_again() {
+        for accept in [true, false] {
+            let doc = split_document();
+            let mut decisions = Decisions::default();
+            let pending = content(&doc);
+            assert_eq!(
+                extract_open_suggestions(&doc).unwrap()[0]
+                    .added_text
+                    .as_deref(),
+                Some("new")
+            );
+
+            let mut id = decide(&mut decisions, &doc, accept);
+            let decided = content(&doc);
+            assert!(extract_open_suggestions(&doc).unwrap().is_empty());
+            for expected in [&pending, &decided, &pending] {
+                let action = Resolution::Undo { decision_id: id };
+                id = step(&mut decisions, &doc, action, Some(id));
+                assert_eq!(&content(&doc), expected);
+            }
+
+            // Undo recreated the blocks. Both decisions must still be available.
+            assert_eq!(extract_open_suggestions(&doc).unwrap()[0].conflict, None);
+            for again in [accept, !accept] {
+                let copy = doc.fork();
+                decide(&mut decisions, &copy, again);
+                assert!(extract_open_suggestions(&copy).unwrap().is_empty());
+                assert_eq!(content(&copy) == decided, again == accept);
+            }
+        }
+    }
+}

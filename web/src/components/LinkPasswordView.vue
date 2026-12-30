@@ -56,7 +56,7 @@ onMounted(() => {
   <div class="paraph-shell">
     <header class="app-header">
       <div class="header-left">
-        <span class="brand-lockup" aria-label="Paraph">
+        <span class="brand-lockup">
           <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
           <span>Paraph</span>
         </span>

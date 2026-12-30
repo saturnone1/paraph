@@ -63,12 +63,15 @@ async function reply(body: string) {
         <button v-else-if="suggestions.canWithdraw(suggestion)" type="button" class="btn btn-sm suggestion-reject" @click.stop="suggestions.withdraw(id)"><X :size="14" /> {{ t("suggestions.withdraw") }}</button>
       </div>
     </header>
-    <div class="suggestion-summary" :class="{ 'format-values': suggestion.summaryText.includes('Format:') }" :title="summary.fullText">
+    <div class="suggestion-summary" :class="{ 'format-values': suggestion.summaryText.includes('Format:') }" :title="[summary.fullText, suggestion.addedText].filter(Boolean).join('\n')">
       <strong>{{ summary.label }}</strong>
       <span v-if="summary.deleted" class="suggestion-diff-delete">{{ summary.deleted }}</span>
       <span v-if="summary.deleted && summary.inserted" :aria-label="t('suggestions.toAria')">→</span>
       <span v-if="summary.inserted" class="suggestion-diff-insert">{{ summary.inserted }}</span>
       {{ summary.detail ? ` ${summary.detail}` : "" }}
+      <template v-if="suggestion.addedText">
+        <br><span class="suggestion-diff-insert suggestion-added" data-testid="suggestion-added">{{ suggestion.addedText }}</span>
+      </template>
     </div>
     <p v-if="conflict" role="status">{{ conflict }}</p>
     <div v-if="mobile" class="suggestion-card-actions">

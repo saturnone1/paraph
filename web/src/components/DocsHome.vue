@@ -257,7 +257,22 @@ async function refreshFolders() {
 }
 async function folderSaved() {
   folderAction.value = null;
-  await Promise.all([refreshFolders(), loadDocs()]);
+  await nextTick();
+  await keepFocus(() => Promise.all([refreshFolders(), loadDocs()]));
+}
+
+/** Refreshing the list can remove the focused row. Continue from the row that takes its place. */
+async function keepFocus(refresh: () => Promise<unknown>, docId?: string): Promise<void> {
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".doc-list .folder-row, .doc-list .doc-row")];
+  const active = document.activeElement;
+  const index = rows().findIndex((row) => row.contains(active));
+  await refresh();
+  await nextTick();
+  if (!isMounted || (document.activeElement && document.activeElement !== document.body)) return;
+  if (active instanceof HTMLElement && active !== document.body && active.isConnected) return active.focus();
+  const next = rows();
+  const row = next.find((item) => docId && item.dataset.docId === docId) ?? next[Math.min(index, next.length - 1)];
+  (row?.querySelector<HTMLElement>("button") ?? document.getElementById("main-content"))?.focus();
 }
 
 const statuses = computed<Record<Exclude<DocStatusFilter, "trash">, string>>(() => ({
@@ -736,7 +751,7 @@ async function handleTrashDoc(doc: DocRecord): Promise<void> {
       return;
     }
     showTrashedToast(doc);
-    await loadDocs();
+    await keepFocus(loadDocs);
   } catch (err) {
     if (isMounted) {
       errorMessage.value = formatError(err);
@@ -754,7 +769,7 @@ async function handleRestoreDoc(doc: DocRecord): Promise<void> {
     if (!isMounted) {
       return;
     }
-    await loadDocs();
+    await keepFocus(loadDocs, doc.id);
   } catch (err) {
     if (isMounted) {
       errorMessage.value = formatError(err);
@@ -827,7 +842,7 @@ onBeforeUnmount(() => {
   <div class="paraph-shell">
     <header class="app-header home-header docs-home-header">
       <div class="header-left">
-        <span class="brand-lockup" aria-label="Paraph">
+        <span class="brand-lockup">
           <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
           <span>Paraph</span>
         </span>

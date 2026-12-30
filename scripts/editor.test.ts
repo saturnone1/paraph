@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Schema } from "../web/node_modules/prosemirror-model";
 import { clipboardText } from "../web/src/editor/clipboard-text";
 import { hasMarkdownBlocks } from "../web/src/editor/markdown-paste";
+import { parseTsv } from "../web/src/editor/table-paste";
 import { locale } from "../web/src/i18n";
 import { localizeSuggestionError, localizeSyncReason, storedSystemName } from "../web/src/i18n/translate-server";
 import { initialsFor } from "../web/src/utils/presentation";
@@ -71,4 +72,10 @@ test("Korean screens find built-in accounts by the name they show", () => {
   expect(storedSystemName("관리")).toBeUndefined();
   expect(localizeSyncReason("update rejected")).toBe("update rejected");
   locale.value = before;
+});
+
+test("copied spreadsheet cells keep their rows, columns, and quoted text", () => {
+  expect(parseTsv("가\t나\r\n다\t라\r\n")).toEqual([["가", "나"], ["다", "라"]]);
+  expect(parseTsv("\t\n1\t")).toEqual([["", ""], ["1", ""]]);
+  expect(parseTsv('"두\n줄"\t"따""옴\t표"\n"안 닫힘\t3" 자')).toEqual([["두\n줄", '따"옴\t표'], ['"안 닫힘', '3" 자']]);
 });

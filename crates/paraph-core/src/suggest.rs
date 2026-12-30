@@ -2902,8 +2902,9 @@ impl StructuralValidation<'_> {
         }
         let group = extract_str_field(meta, "sourceGroup");
         if (group.is_some() || matches!(op, BlockOp::Attr | BlockOp::Join))
-            && (group.is_none()
-                || group != replacement.map(|replacement| replacement.source_group.as_str()))
+            && !group.is_some_and(|group| {
+                replacement.is_some_and(|replacement| replacement.source_group.matches(group))
+            })
         {
             return Err(invalid(
                 "structural source range does not match the staged replacement",

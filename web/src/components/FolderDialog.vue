@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { createFolder, deleteFolder, listFolders, updateDocMeta, updateFolder, type Folder } from "../api/client";
 import { t } from "../i18n";
 
@@ -51,6 +51,8 @@ onMounted(async () => {
   } catch (err) { error.value = err instanceof Error ? err.message : String(err); }
   finally { busy.value = false; }
 });
+// Closing the dialog returns focus to the control that opened it. Removing it from the page does not.
+onBeforeUnmount(() => dialog.value?.close());
 async function save() {
   if (busy.value) return;
   busy.value = true;

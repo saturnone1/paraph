@@ -716,7 +716,6 @@ onBeforeUnmount(() => {
       <DialogContent
         class="share-dialog"
         data-testid="share-dialog"
-        @open-auto-focus.prevent
         @escape-key-down="handleDialogEscape"
       >
         <div class="dialog-head">

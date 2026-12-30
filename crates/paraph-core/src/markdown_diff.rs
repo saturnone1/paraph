@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use similar::{capture_diff_slices_deadline, Algorithm, DiffTag};
 
-use crate::schema::{block_source_digest, json_to_loro_value, read_node_name, source_group_digest};
+use crate::schema::{block_source_digest, json_to_loro_value, read_node_name, SourceGroup};
 use crate::{
     configure_loro_styles, CoreError, VerifiedActor, ATTRIBUTES_KEY, CHILDREN_KEY,
     MAX_SCHEMA_DEPTH, NODE_NAME_KEY, ROOT_DOC_KEY,
@@ -724,7 +724,8 @@ impl Editor<'_> {
                         ));
                     }
                     meta["sourceDigest"] = block_source_digest(primary)?.into();
-                    let source_group = source_group_digest([primary.id()]);
+                    let source_group =
+                        SourceGroup::of(std::slice::from_ref(primary))?.into_digest();
                     meta["sourceGroup"] = source_group.clone().into();
                     set_block_suggestion(primary, &meta)?;
                     return self.write_new(&item.list, item.index + 1, target, Some(&source_group));

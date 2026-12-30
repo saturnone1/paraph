@@ -167,62 +167,104 @@ pub(crate) fn block_suggestion(node: &LoroMap) -> Option<LoroValue> {
     }
 }
 
-pub(crate) struct BlockReplacement {
-    pub(crate) node_id: ContainerID,
-    pub(crate) source_group: String,
+/// The blocks that one replacement group covers. Undoing a decision recreates its blocks under
+/// new container ids, so a group is known by their content.
+#[derive(Clone, Default)]
+pub(crate) struct SourceGroup {
+    content: String,
+    /// Proposals from earlier versions name the container ids instead.
+    legacy: String,
 }
 
-pub(crate) fn source_group_digest(ids: impl IntoIterator<Item = ContainerID>) -> String {
+impl SourceGroup {
+    pub(crate) fn of(sources: &[LoroMap]) -> Result<Self, CoreError> {
+        let mut digests = Vec::with_capacity(sources.len());
+        for source in sources {
+            digests.push(block_source_digest(source)?);
+        }
+        Ok(Self {
+            content: digest_all(digests),
+            legacy: digest_all(sources.iter().map(|source| source.id().to_string())),
+        })
+    }
+
+    pub(crate) fn matches(&self, group: &str) -> bool {
+        !group.is_empty() && (group == self.content || group == self.legacy)
+    }
+
+    pub(crate) fn into_digest(self) -> String {
+        self.content
+    }
+}
+
+fn digest_all(parts: impl IntoIterator<Item = String>) -> String {
     use sha2::{Digest, Sha256};
 
     let mut hash = Sha256::new();
-    for id in ids {
-        let id = id.to_string();
-        hash.update((id.len() as u64).to_be_bytes());
-        hash.update(id);
+    for part in parts {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part);
     }
     format!("{:x}", hash.finalize())
+}
+
+pub(crate) struct BlockReplacement {
+    pub(crate) node_id: ContainerID,
+    pub(crate) source_group: SourceGroup,
 }
 
 #[derive(Default)]
 pub(crate) struct BlockGroups {
     pub(crate) sources: BTreeMap<usize, BlockReplacement>,
-    pub(crate) replacements: BTreeMap<usize, String>,
+    pub(crate) replacements: BTreeMap<usize, SourceGroup>,
 }
 
 pub(crate) fn block_groups(siblings: &LoroList) -> BlockGroups {
+    collect_block_groups(siblings, |sources| {
+        SourceGroup::of(sources).unwrap_or_default()
+    })
+}
+
+fn collect_block_groups(
+    siblings: &LoroList,
+    describe: impl Fn(&[LoroMap]) -> SourceGroup,
+) -> BlockGroups {
     use crate::suggest::extract_str_field;
 
     let mut groups = BlockGroups::default();
-    let mut sources: Vec<(usize, ContainerID)> = Vec::new();
+    let mut positions: Vec<usize> = Vec::new();
+    let mut sources: Vec<LoroMap> = Vec::new();
     let mut group_id = String::new();
     let mut active_group = None;
     for i in 0..siblings.len() {
         let marker = match siblings.get(i) {
             Some(ValueOrContainer::Container(Container::Map(node))) => {
-                block_suggestion(&node).map(|meta| (node.id(), meta))
+                block_suggestion(&node).map(|meta| (node, meta))
             }
             _ => None,
         };
-        let Some((node_id, meta)) = marker else {
+        let Some((node, meta)) = marker else {
+            positions.clear();
             sources.clear();
             active_group = None;
             continue;
         };
         let id = extract_str_field(&meta, "id").unwrap_or_default();
         if group_id != id {
+            positions.clear();
             sources.clear();
             active_group = None;
-            id.clone_into(&mut group_id);
+            group_id = id.to_owned();
         }
         if block_op(&meta).is_some_and(BlockOp::is_insertion) {
             if !sources.is_empty() {
-                let source_group = source_group_digest(sources.iter().map(|(_, id)| id.clone()));
-                for (source, _) in sources.drain(..) {
+                let source_group = describe(&sources);
+                sources.clear();
+                for source in positions.drain(..) {
                     groups.sources.insert(
                         source,
                         BlockReplacement {
-                            node_id: node_id.clone(),
+                            node_id: node.id(),
                             source_group: source_group.clone(),
                         },
                     );
@@ -234,7 +276,8 @@ pub(crate) fn block_groups(siblings: &LoroList) -> BlockGroups {
             }
         } else {
             active_group = None;
-            sources.push((i, node_id));
+            positions.push(i);
+            sources.push(node);
         }
     }
     groups
@@ -888,7 +931,8 @@ fn export_projected_node(
     let mut content_arr = Vec::new();
     if let Some(ValueOrContainer::Container(Container::List(children))) = map.get(CHILDREN_KEY) {
         let replacements = if mode == ViewProjection::AcceptedBaseline {
-            block_groups(&children).sources
+            // Only the positions matter here, so the blocks are not compared.
+            collect_block_groups(&children, |_| SourceGroup::default()).sources
         } else {
             BTreeMap::new()
         };
@@ -1302,6 +1346,29 @@ fn accumulate_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_group_matches_recreated_blocks_and_earlier_proposals() {
+        // Each document gives the same content another container id.
+        let block = |text: &str| {
+            let doc = LoroDoc::new();
+            let content = json!({"type": "doc", "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": text}]}]});
+            import_prosemirror_json(&doc, &serde_json::to_vec(&content).unwrap()).unwrap();
+            let children = node_children(&doc.get_map(ROOT_DOC_KEY)).unwrap();
+            let Some(ValueOrContainer::Container(Container::Map(node))) = children.get(0) else {
+                panic!("paragraph");
+            };
+            node
+        };
+        let source = [block("One")];
+        let group = SourceGroup::of(&source).unwrap();
+        let digest = SourceGroup::of(&[block("One")]).unwrap().into_digest();
+        assert!(group.matches(&digest));
+        assert!(group.matches(&digest_all([source[0].id().to_string()])));
+        assert!(!group.matches(&SourceGroup::of(&[block("Two")]).unwrap().into_digest()));
+        assert!(!SourceGroup::default().matches(""));
+    }
 
     #[test]
     fn style_expand_rules_match_spec() {

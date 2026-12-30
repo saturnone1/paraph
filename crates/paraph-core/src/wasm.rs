@@ -84,6 +84,7 @@ export interface WasmSuggestionSummary {
     createdAt: number;
     kind: WasmSuggestionKind;
     summaryText: string;
+    addedText?: string;
     conflict?: string;
     anchorContainerId: ContainerID;
     blockCount: number;

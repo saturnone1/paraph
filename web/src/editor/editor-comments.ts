@@ -183,7 +183,7 @@ export function useEditorComments(
     const first = view.state.doc.resolve(from);
     const block = first.depth ? view.nodeDOM(first.before(1)) : view.dom.firstElementChild;
     const above = (block instanceof Element ? block.previousElementSibling : null)
-      ?? canvas.value?.closest(".reading-measure")?.querySelector(".doc-meta-row");
+      ?? canvas.value?.closest(".document-sheet")?.querySelector(".doc-meta-row");
     const hidesHeading = !!above?.matches("h1, h2, h3, h4, h5, h6, .doc-meta-row") &&
       above.getBoundingClientRect().bottom > rect.top - 14 - 44;
     const fitsAbove = !code && !hidesHeading && rect.top - 14 - 44 >= viewportTop;

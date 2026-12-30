@@ -41,6 +41,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
   let subscription: Subscription | undefined;
   let history: LoroUndoPluginState | undefined;
   let ownContainers: ContainerID[] = [];
+  let blocksRemoved = false;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let anchorFor: ((id: string) => CommentAnchor | null) | undefined;
@@ -75,7 +76,13 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
 
   /** The server only accepts an undo of the author's own open edits. Reviewed or shared ones leave the history. */
   function protectUndo(changed: ContainerID[]) {
-    if (!doc || !history || session.role !== "suggest") return;
+    if (!doc || !history) return;
+    if (session.role !== "suggest") {
+      // A decision deleted blocks of an own suggestion. Undoing the rest of that edit would leave half of it behind.
+      const current = doc;
+      if (ownContainers.some((id) => !current.isContainerReachable(id))) clearUndo();
+      return;
+    }
     const own = doc.ownSuggestionContainers(session.actorKey);
     const known = new Set([...ownContainers, ...own]);
     const current = new Set(own);
@@ -83,9 +90,15 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     ownContainers = own;
   }
 
+  /** The live update can clear the history before the response arrives. */
+  function decisionDepth(recorded: number) {
+    return Math.min(recorded, history?.undoManager.undoCount() ?? 0);
+  }
+
   function clearUndo() {
     history?.undoManager.clear();
     session.canUndo = session.canRedo = false;
+    if (checkpoint.value?.depth) checkpoint.value = { ...checkpoint.value, depth: 0 };
   }
 
   function refresh() {
@@ -94,7 +107,9 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     if (!doc || !session.isHydrated) return;
     const previous = activeId.value;
     const next = doc.extractOpenSuggestions();
-    if (session.role === "suggest") ownContainers = doc.ownSuggestionContainers(session.actorKey);
+    const owner = ownerActorKey(session.actorKey);
+    ownContainers = session.role === "suggest" || next.some((item) => ownerActorKey(item.authorId) === owner)
+      ? doc.ownSuggestionContainers(session.actorKey) : [];
     if (JSON.stringify(next) !== JSON.stringify(openSuggestions.value)) openSuggestions.value = next;
     if (previous && !byId.value.has(previous)) {
       comments.activeId = null;
@@ -108,7 +123,10 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     doc = next;
     anchorFor = getAnchor;
     subscription = doc.subscribe((event) => {
-      if (event.by !== "local") protectUndo(event.events.flatMap(({ path }) => path.slice(-1)));
+      if (event.by !== "local") {
+        blocksRemoved ||= event.events.some(({ listDeletion }) => listDeletion);
+        protectUndo(event.events.flatMap(({ path }) => path.slice(-1)));
+      }
       if (event.by === "local" && toast.value?.undo === "withdraw") dismissToast();
       if (event.by === "local" && (event.origin === "loroSyncPlugin" || event.origin === "suggestion:edit")) {
         refreshTimer ??= setTimeout(refresh, SUGGESTION_REFRESH_INTERVAL_MS);
@@ -133,6 +151,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     checkpoint.value = null;
     deciding.value = false;
     nextShortcut = queuedShortcut = null;
+    blocksRemoved = false;
     anchorFor = undefined;
     openSuggestions.value = [];
     showInViewing.value = false;
@@ -196,14 +215,21 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
       return true;
     }
     const current = doc;
-    const last = checkpoint.value;
+    let last = checkpoint.value;
     if (!current || !last || !canReview.value || redo !== last.redo) return false;
     if (!explicit && history && history.undoManager.undoCount() > last.depth) return false;
+    if (blocksRemoved) {
+      // The server restores deleted blocks as new ones. Earlier local edits refer to the old blocks and
+      // would be undone only in part.
+      clearUndo();
+      last = { ...last, depth: 0 };
+    }
+    const { decisionId: undone, depth } = last;
     deciding.value = true;
     nextShortcut = !redo;
     dismissToast();
-    void resolveSuggestions(session.docUuid, { action: "undo", decisionId: last.decisionId }).then(({ decisionId }) => {
-      if (current === doc && decisionId) checkpoint.value = { decisionId, redo: !redo, depth: last.depth };
+    void resolveSuggestions(session.docUuid, { action: "undo", decisionId: undone }).then(({ decisionId }) => {
+      if (current === doc && decisionId) checkpoint.value = { decisionId, redo: !redo, depth: decisionDepth(depth) };
     }).catch((error) => {
       if (current !== doc) return;
       if (error instanceof ApiClientError && error.status === 409) checkpoint.value = null;
@@ -231,6 +257,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     nextShortcut = false;
     history?.recordNewCheckpoint();
     const depth = history?.undoManager.undoCount() ?? 0;
+    blocksRemoved = false;
     try {
       const result = await resolveSuggestions(session.docUuid, item
         ? { action, suggestionId: item.id, revision: item.revision }
@@ -238,7 +265,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
             suggestions: openSuggestions.value.map(({ id, revision }) => ({ id, revision })) });
       if (current !== doc || !result.outcome) return;
       const { resolutions, skipped } = result.outcome;
-      if (result.decisionId) checkpoint.value = { decisionId: result.decisionId, redo: false, depth };
+      if (result.decisionId) checkpoint.value = { decisionId: result.decisionId, redo: false, depth: decisionDepth(depth) };
       const cascaded = resolutions.reduce((count, item) => count + item.cascadedChildIds.length, 0);
       const count = resolutions.length;
       if (count > 0) {

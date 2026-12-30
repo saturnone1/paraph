@@ -58,6 +58,8 @@ import {
 } from "./editor-suggestions";
 
 import { insertPastedSlice, isPlainPaste, markdownPasteSlice, pasteRange } from "./markdown-paste";
+import { tablePaste } from "./table-paste";
+import { scrollableTablePlugin } from "./table-scroll";
 import { h, render } from "vue";
 import AuthorName from "../components/AuthorName.vue";
 import { t } from "../i18n";
@@ -548,6 +550,8 @@ export function SuggestingModePlugin(
           return false;
         }
         event.preventDefault();
+        const cells = tablePaste(view, event, slice);
+        if (cells) return suggestCommand(view, controller, cells);
         const plain = event.clipboardData?.getData("text/plain") ?? "";
         const { from, to } = view.state.selection;
         const markdown = markdownPasteSlice(view, event);
@@ -802,6 +806,8 @@ function markdownPastePlugin(): Plugin {
     props: {
       handlePaste(view, event, slice) {
         if (!view.editable) return false;
+        const cells = tablePaste(view, event, slice);
+        if (cells) return cells(view.state, (tr) => view.dispatch(tr.scrollIntoView().setMeta("paste", true)));
         // Ctrl+Shift+V keeps the source, so the paste rules must not see it either.
         const pasted = isPlainPaste(view) && !event.clipboardData?.files.length ? slice : markdownPasteSlice(view, event);
         if (!pasted?.size) return false;
@@ -1229,6 +1235,9 @@ export function createParaphEditorExtensions(
             return true;
           },
         };
+      },
+      addProseMirrorPlugins() {
+        return [...this.parent?.() ?? [], scrollableTablePlugin()];
       },
     }).configure({ resizable: false, HTMLAttributes: { class: "doc-table" } }),
     TableRow,

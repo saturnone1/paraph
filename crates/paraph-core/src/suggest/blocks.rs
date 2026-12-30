@@ -3,8 +3,8 @@ use serde_json::{json, Map as JsonMap};
 
 use super::*;
 use crate::schema::{
-    block_suggestion, export_node_to_pm_value, insert_pm_node, node_attrs, node_children,
-    source_group_digest, BlockOp, ViewProjection, SUGGESTION_BLOCK_KEY,
+    block_suggestion, export_node_to_pm_value, insert_pm_node, node_attrs, node_children, BlockOp,
+    SourceGroup, ViewProjection, SUGGESTION_BLOCK_KEY,
 };
 
 fn invalid(message: &str) -> CoreError {
@@ -540,7 +540,8 @@ impl BlockEdit {
                 }
             }
             let group = (!sources.is_empty() && !replacements.is_empty())
-                .then(|| source_group_digest(sources.iter().map(ContainerTrait::id)));
+                .then(|| SourceGroup::of(sources).map(SourceGroup::into_digest))
+                .transpose()?;
             for (i, node) in sources.iter().enumerate() {
                 self.mark_source(
                     node,

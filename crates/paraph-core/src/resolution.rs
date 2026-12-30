@@ -13,8 +13,8 @@ use crate::schema::{
     block_groups, block_op, block_source_digest, block_suggestion, clear_loro_map,
     configure_loro_styles, export_node_to_pm_value, get_or_insert_list, is_safe_link_href,
     node_attrs, node_children, populate_children_from_pm, previous_block_state, read_node_name,
-    validate_doc_schema, BlockOp, BlockReplacement, ViewProjection, CHILDREN_KEY, NODE_NAME_KEY,
-    ROOT_DOC_KEY, SUGGESTION_BLOCK_KEY,
+    validate_doc_schema, BlockOp, BlockReplacement, SourceGroup, ViewProjection, CHILDREN_KEY,
+    NODE_NAME_KEY, ROOT_DOC_KEY, SUGGESTION_BLOCK_KEY,
 };
 use crate::suggest::{
     extract_parent_id, extract_str_field, has_pending_descendants, is_active_mark_value,
@@ -47,6 +47,9 @@ pub struct SuggestionSummary {
     pub created_at: i64,
     pub kind: SuggestionKind,
     pub summary_text: String,
+    /// What a block suggestion adds to the text it replaces. The summary only names the operation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added_text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflict: Option<&'static str>,
     #[serde(serialize_with = "serialize_container_id")]
@@ -207,6 +210,8 @@ struct OpenSuggestion {
     formats: BTreeSet<String>,
     old_blocks: Vec<String>,
     new_blocks: Vec<String>,
+    old_text: Vec<String>,
+    new_text: Vec<String>,
     conflict: Option<&'static str>,
 }
 
@@ -238,6 +243,8 @@ fn register<'a>(
             formats: BTreeSet::new(),
             old_blocks: Vec::new(),
             new_blocks: Vec::new(),
+            old_text: Vec::new(),
+            new_text: Vec::new(),
             conflict: None,
         });
     open.nodes.insert(block);
@@ -276,6 +283,48 @@ const CHANGED_TEXT: &str =
 const OVERLAP: &str =
     "Another suggestion covers this text. Review the overlapping suggestions before deleting it.";
 
+/// Lists the text of each text block in document order.
+fn collect_text(node: &LoroMap, blocks: &mut Vec<String>) {
+    let Some(children) = node_children(node) else {
+        return;
+    };
+    let mut inline = String::new();
+    for i in 0..children.len() {
+        match children.get(i) {
+            Some(ValueOrContainer::Container(Container::Text(text))) => {
+                inline.push_str(&text.to_string());
+            }
+            Some(ValueOrContainer::Container(Container::Map(child))) => {
+                collect_text(&child, blocks);
+            }
+            _ => {}
+        }
+    }
+    if !inline.is_empty() {
+        blocks.push(inline);
+    }
+}
+
+/// The part of `new` between the start and the end that it shares with `old`.
+fn added_text(old: &[String], new: &[String]) -> Option<String> {
+    let old: Vec<char> = old.join("\n").chars().collect();
+    let new: Vec<char> = new.join("\n").chars().collect();
+    let shared = old.len().min(new.len());
+    let start = (0..shared).take_while(|&i| old[i] == new[i]).count();
+    let end = (1..=shared - start)
+        .take_while(|&i| old[old.len() - i] == new[new.len() - i])
+        .count();
+    let added: String = new[start..new.len() - end].iter().collect();
+    let added = added.trim();
+    let mut preview: String = added.chars().take(ADDED_TEXT_LIMIT).collect();
+    if preview.len() < added.len() {
+        preview.push('…');
+    }
+    (!preview.is_empty()).then_some(preview)
+}
+
+const ADDED_TEXT_LIMIT: usize = 200;
+
 fn block_conflict(node: &LoroMap, op: BlockOp, meta: &LoroValue) -> Option<&'static str> {
     if op.is_insertion() {
         return None;
@@ -312,6 +361,14 @@ fn collect_node(
                                 block_source_digest(node).ok(),
                             ])
                             .to_string(),
+                        );
+                        collect_text(
+                            node,
+                            if op.is_insertion() {
+                                &mut open.new_text
+                            } else {
+                                &mut open.old_text
+                            },
                         );
                     }
                     if op == BlockOp::Attr {
@@ -621,6 +678,7 @@ pub fn extract_open_suggestions(doc: &LoroDoc) -> Result<Vec<SuggestionSummary>,
                 created_at,
                 kind,
                 summary_text,
+                added_text: added_text(&open.old_text, &open.new_text),
                 conflict: open.conflict,
                 anchor_container_id: open.anchor.clone(),
                 block_count,
@@ -748,7 +806,7 @@ impl Resolution<'_> {
         siblings: &LoroList,
         index: usize,
         replacement: Option<&BlockReplacement>,
-        replacement_group: Option<&str>,
+        replacement_group: Option<&SourceGroup>,
     ) -> Result<bool, CoreError> {
         let Some(value) = block_suggestion(node) else {
             return Ok(false);
@@ -761,7 +819,10 @@ impl Resolution<'_> {
         let source_group = extract_str_field(&value, "sourceGroup");
         let has_replacement = replacement.is_some();
         if id == self.id && self.decision == Decision::Accept {
-            if op.is_insertion() && source_group.is_some() && source_group != replacement_group {
+            if op.is_insertion()
+                && source_group
+                    .is_some_and(|group| !replacement_group.is_some_and(|g| g.matches(group)))
+            {
                 return Err(CoreError::InvalidInput(format!(
                     "suggestion '{id}' conflicts with changes to its source block range"
                 )));
@@ -772,8 +833,9 @@ impl Resolution<'_> {
                 )));
             }
             if !op.is_insertion()
-                && source_group.is_some()
-                && source_group != replacement.map(|replacement| replacement.source_group.as_str())
+                && source_group.is_some_and(|group| {
+                    !replacement.is_some_and(|replacement| replacement.source_group.matches(group))
+                })
             {
                 return Err(CoreError::InvalidInput(format!(
                     "suggestion '{id}' conflicts with changes to its source block range"
@@ -842,7 +904,7 @@ impl Resolution<'_> {
                         children,
                         i,
                         groups.sources.get(&i),
-                        groups.replacements.get(&i).map(String::as_str),
+                        groups.replacements.get(&i),
                     )? {
                         children.delete(i, 1)?;
                     } else if let Some(grandchildren) = node_children(&node) {

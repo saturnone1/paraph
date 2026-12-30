@@ -1147,8 +1147,16 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.prose .ProseMirror .tableWrapper {
+  overflow-x: auto;
+}
+
+/* Words stay whole. A table that needs more room than the page scrolls on its own. */
 .prose .ProseMirror th,
 .prose .ProseMirror td {
+  min-width: 72px;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   padding: 7px 11px;
   border: 1px solid var(--border-subtle);
   text-align: left;
@@ -3380,8 +3388,19 @@ body,
 }
 
 @media (width < 360px) {
+  /* Seven actions share the second row. Without this, Share would wrap to a row of its own. */
+  .app-header.editor-header .header-right button {
+    min-width: 40px;
+    width: 40px;
+  }
+
+  /* The name stays available to screen readers. */
   .home-header .brand-lockup span {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
@@ -3488,6 +3507,13 @@ body,
   border-radius: var(--r-xs);
   background: var(--abg);
   padding-inline: 3px;
+}
+
+/* Added paragraphs keep their own lines. */
+.suggestion-summary > .suggestion-added {
+  margin-inline-start: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .suggestion-diff-delete {
@@ -5314,7 +5340,6 @@ body,
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
   margin-bottom: 18px;
 }
 
@@ -5333,6 +5358,22 @@ body,
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+/* Refresh stays beside the heading. The journal button takes the next row. */
+@media (width < 480px) {
+  .calendar-hero {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .calendar-hero-title {
+    flex: 1 1 60%;
+  }
+
+  .calendar-hero-actions {
+    display: contents;
+  }
 }
 
 .calendar-toolbar {
