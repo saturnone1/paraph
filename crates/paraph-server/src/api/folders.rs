@@ -3,12 +3,14 @@ use super::*;
 use crate::auth::tokens::scope_denied;
 use crate::store::folders::{missing, FolderListFilter, FolderRecord};
 use crate::store::links::MAX_BACKLINKS;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/folders", get(list).post(create))
         .route("/api/v1/folders/{id}", patch(update).delete(remove))
         .route("/api/v1/docs/{id}/backlinks", get(backlinks))
+        .route("/api/v1/doc-titles", get(doc_titles))
 }
 
 /// Distinguishes an omitted field (`None`) from an explicit `null` (`Some(None)`).
@@ -291,10 +293,12 @@ async fn backlinks(
         let page = state.store.backlink_page(id, after.as_ref()).await?;
         let exhausted = page.len() < crate::store::links::BACKLINK_PAGE;
         for cursor in page {
-            if let Some(item) = visible_source(&state, &ctx, &headers, cursor.id).await? {
-                items.push(item);
-                if items.len() == MAX_BACKLINKS {
-                    break 'pages;
+            if let Some(source) = state.store.get_doc_by_id(cursor.id).await? {
+                if let Some(item) = visible_source(&state, &ctx, &headers, source).await? {
+                    items.push(item);
+                    if items.len() == MAX_BACKLINKS {
+                        break 'pages;
+                    }
                 }
             }
             after = Some(cursor);
@@ -308,15 +312,100 @@ async fn backlinks(
     }))
 }
 
+#[derive(Deserialize)]
+struct TitleQuery {
+    slugs: String,
+}
+
+/// Names the documents behind `[[slug]]` links. A slug the caller cannot view is left out, the
+/// same as one that does not exist.
+async fn doc_titles(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<RequestContext>,
+    Query(query): Query<TitleQuery>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, HistoryApiError> {
+    let slugs = query.slugs.split(',').map(str::to_owned).collect();
+    let titles = visible_titles(&state, &ctx, &headers, slugs).await?;
+    let items: Vec<_> = titles
+        .into_iter()
+        .map(|(slug, title)| json!({ "slug": slug, "title": title }))
+        .collect();
+    Ok(Json(ApiEnvelope {
+        data: json!({ "items": items }),
+    }))
+}
+
+const MAX_TITLES: usize = 100;
+
+async fn visible_titles(
+    state: &AppState,
+    ctx: &RequestContext,
+    headers: &HeaderMap,
+    slugs: BTreeSet<String>,
+) -> Result<BTreeMap<String, String>, ServerError> {
+    let mut titles = BTreeMap::new();
+    for slug in slugs.into_iter().take(MAX_TITLES) {
+        let Some(doc) = state.store.get_doc_by_slug(&slug).await? else {
+            continue;
+        };
+        if let Some(doc) = visible_source(state, ctx, headers, doc).await? {
+            titles.insert(slug, doc.title);
+        }
+    }
+    Ok(titles)
+}
+
+/// Puts titles in place of the `[[slug]]` links in list excerpts. Links to documents the caller
+/// cannot view keep their slug.
+pub(super) async fn name_excerpt_links(
+    state: &AppState,
+    ctx: &RequestContext,
+    docs: &mut [DocRecord],
+) -> Result<(), ServerError> {
+    let slugs: BTreeSet<String> = docs
+        .iter()
+        .flat_map(|doc| excerpt_links(&doc.excerpt))
+        .map(|link| link.to_owned())
+        .collect();
+    if slugs.is_empty() {
+        return Ok(());
+    }
+    let titles = visible_titles(state, ctx, &HeaderMap::new(), slugs).await?;
+    for doc in docs {
+        let mut named = String::with_capacity(doc.excerpt.len());
+        let mut rest = doc.excerpt.as_str();
+        for slug in excerpt_links(&doc.excerpt) {
+            let Some((before, after)) = rest.split_once(&format!("[[{slug}]]")) else {
+                break;
+            };
+            named.push_str(before);
+            match titles.get(slug) {
+                Some(title) => named.push_str(title),
+                None => named.push_str(&format!("[[{slug}]]")),
+            }
+            rest = after;
+        }
+        named.push_str(rest);
+        doc.excerpt = named;
+    }
+    Ok(())
+}
+
+fn excerpt_links(excerpt: &str) -> impl Iterator<Item = &str> {
+    excerpt.split("[[").skip(1).filter_map(|part| {
+        let (slug, _) = part.split_once("]]")?;
+        let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        (!slug.is_empty() && slug.chars().all(valid)).then_some(slug)
+    })
+}
+
 async fn visible_source(
     state: &AppState,
     ctx: &RequestContext,
     headers: &HeaderMap,
-    id: Uuid,
+    doc: DocRecord,
 ) -> Result<Option<BacklinkRecord>, ServerError> {
-    let Some(doc) = state.store.get_doc_by_id(id).await? else {
-        return Ok(None);
-    };
     if doc.trashed_at.is_some() {
         return Ok(None);
     }

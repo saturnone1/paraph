@@ -1,10 +1,11 @@
 import { hapticSuccess, hapticWarning } from "../mobile/native";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
-import { type LoroDoc, type Subscription, type WasmSuggestionSummary } from "loro-prosemirror/wasm";
+import { type ContainerID, type LoroDoc, type Subscription, type WasmSuggestionSummary } from "loro-prosemirror/wasm";
 import { type CommentAnchor, type LoroUndoPluginState } from "loro-prosemirror";
 import { ApiClientError, listDocMembers, resolveSuggestions } from "../api/client";
 import { t } from "../i18n";
+import { localizeSuggestionError } from "../i18n/translate-server";
 import { authorSlotFromId, ownerActorKey, slotClass } from "../utils/presentation";
 import { useCommentsStore } from "./comments";
 import { useDocSessionStore } from "./session";
@@ -39,6 +40,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
   let doc: LoroDoc | undefined;
   let subscription: Subscription | undefined;
   let history: LoroUndoPluginState | undefined;
+  let ownContainers: ContainerID[] = [];
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let anchorFor: ((id: string) => CommentAnchor | null) | undefined;
@@ -71,12 +73,28 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     return color === undefined ? authorSlotFromId(id) : slotClass(color);
   }
 
+  /** The server only accepts an undo of the author's own open edits. Reviewed or shared ones leave the history. */
+  function protectUndo(changed: ContainerID[]) {
+    if (!doc || !history || session.role !== "suggest") return;
+    const own = doc.ownSuggestionContainers(session.actorKey);
+    const known = new Set([...ownContainers, ...own]);
+    const current = new Set(own);
+    if (changed.some((id) => known.has(id)) || ownContainers.some((id) => !current.has(id))) clearUndo();
+    ownContainers = own;
+  }
+
+  function clearUndo() {
+    history?.undoManager.clear();
+    session.canUndo = session.canRedo = false;
+  }
+
   function refresh() {
     clearTimeout(refreshTimer);
     refreshTimer = undefined;
     if (!doc || !session.isHydrated) return;
     const previous = activeId.value;
     const next = doc.extractOpenSuggestions();
+    if (session.role === "suggest") ownContainers = doc.ownSuggestionContainers(session.actorKey);
     if (JSON.stringify(next) !== JSON.stringify(openSuggestions.value)) openSuggestions.value = next;
     if (previous && !byId.value.has(previous)) {
       comments.activeId = null;
@@ -90,8 +108,9 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     doc = next;
     anchorFor = getAnchor;
     subscription = doc.subscribe((event) => {
+      if (event.by !== "local") protectUndo(event.events.flatMap(({ path }) => path.slice(-1)));
       if (event.by === "local" && toast.value?.undo === "withdraw") dismissToast();
-      if (event.by === "local" && (event.origin === "loroSyncPlugin" || event.origin === "sys:suggest")) {
+      if (event.by === "local" && (event.origin === "loroSyncPlugin" || event.origin === "suggestion:edit")) {
         refreshTimer ??= setTimeout(refresh, SUGGESTION_REFRESH_INTERVAL_MS);
       } else {
         refresh();
@@ -119,6 +138,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     showInViewing.value = false;
     hoveredId.value = null;
     history = undefined;
+    ownContainers = [];
     presenceColors.value = new Map();
     dismissToast();
   }
@@ -141,10 +161,10 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
   }
 
   function showError(error: unknown) {
-    const detail = error instanceof Error ? error.message : String(error);
-    notify(detail.includes("conflicts with changes to its source block")
-      ? t("suggestions.conflictApplyFailed")
-      : detail);
+    // The server already explains its own errors.
+    if (error instanceof ApiClientError) return notify(error.message);
+    console.warn("Suggestion change failed:", error);
+    notify(localizeSuggestionError(error instanceof Error ? error.message : String(error)));
   }
 
   function withCheckpoint<T>(run: () => T): T {
@@ -270,7 +290,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
   return {
     openSuggestions, byId, visible, activeId, hoveredId, showInViewing, toast, canReview, canWithdraw,
     checkpoint, toggleDecision, authorColors, authorSlot, rememberPeers, canUndoDecision, undoDecision, dismissToast,
-    attach, refresh, getOpenCount, reset, notify, showError, step, anchor: (id: string) => anchorFor?.(id) ?? null,
+    attach, clearUndo, refresh, getOpenCount, reset, notify, showError, step, anchor: (id: string) => anchorFor?.(id) ?? null,
     accept: (id: string) => decision("accept", id), reject: (id: string) => decision("reject", id),
     withdraw, acceptAll: () => decision("accept"), rejectAll: () => decision("reject"),
   };

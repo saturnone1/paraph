@@ -1,5 +1,6 @@
 import { ParaphImage, type ImageUploadOptions } from "./image-upload";
-import { joinIntoCodeBlock, leaveInlineCode, splitCodeBlock } from "./code-block";
+import { CODE_INDENT, codeBlockTabPlugin, codeLines, indentCode, joinIntoCodeBlock, leaveInlineCode, splitCodeBlock } from "./code-block";
+import { clipboardText } from "./clipboard-text";
 import { codeHighlightPlugin, codeLanguages } from "./code-highlight";
 import { MathRenderError, renderMath } from "./math";
 import { renderMermaid } from "./mermaid";
@@ -52,7 +53,7 @@ import type {
 } from "../wasm/bridge";
 
 import {
-  renderSuggestionBlock, suggestionId, suggestJoin, suggestRangeEdit, suggestSplit,
+  renderSuggestionBlock, suggestCommand, suggestionId, suggestJoin, suggestListLevel, suggestRangeEdit, suggestSplit,
   type SuggestModeController,
 } from "./editor-suggestions";
 
@@ -180,7 +181,7 @@ function suggestFormatShortcut(
   controller: SuggestModeController,
   markType: WasmSuggestFormatMarkType,
 ): boolean {
-  if (!applySuggestFormatOnSelection(view, controller, markType)) controller.formatRejected();
+  if (!applySuggestFormatOnSelection(view, controller, markType)) controller.rejected("formatNeedsText");
   return true;
 }
 
@@ -221,6 +222,42 @@ function forwardUtf16Step(view: EditorView, pos: number): number {
     return 2;
   }
   return 1;
+}
+
+function suggestEnter(view: EditorView, controller: SuggestModeController): boolean {
+  const { $from, $to, from, to } = view.state.selection;
+  return $from.parent.type.spec.code && $from.sameParent($to)
+    ? runSuggestTextEdit(view, controller, from, to, "\n", "forward")
+    : suggestSplit(view, controller);
+}
+
+function suggestCodeIndent(view: EditorView, controller: SuggestModeController, outdent: boolean): void {
+  const { from, to, empty } = view.state.selection;
+  const lines = codeLines(view.state);
+  const [line] = lines;
+  if (empty && !outdent) runSuggestTextEdit(view, controller, from, to, CODE_INDENT, "forward");
+  else if (lines.length > 1) {
+    suggestCommand(view, controller, (live, dispatch) => {
+      dispatch?.(indentCode(live, outdent));
+      return true;
+    });
+  } else if (line && (!outdent || line.indent)) {
+    const size = outdent ? -line.indent : CODE_INDENT.length;
+    if (outdent) runSuggestTextEdit(view, controller, line.from, line.from + line.indent, "", "forward");
+    else runSuggestTextEdit(view, controller, line.from, line.from, CODE_INDENT, "forward");
+    // Committed spaces stay visible until the deletion is accepted.
+    const { parent } = view.state.selection.$from;
+    if (!outdent || parent.textContent.length < line.length) {
+      safeSetSelection(view, Math.max(line.from, from + size), Math.max(line.from, to + size));
+    } else safeSetSelection(view, from, to);
+  }
+}
+
+function undoSuggestion(view: EditorView, controller: SuggestModeController, again: boolean): boolean {
+  if (!(again ? redo : undo)(view.state, view.dispatch, view)) {
+    controller.rejected(again ? "nothingToRedo" : "nothingToUndo");
+  }
+  return true;
 }
 
 export function SuggestingModePlugin(
@@ -307,7 +344,7 @@ export function SuggestingModePlugin(
           if (empty) {
             return true;
           }
-          const selectedText = view.state.doc.textBetween(from, to, "\n");
+          const selectedText = clipboardText(view.state.selection.content().content);
           const clipEvent = event as ClipboardEvent;
           if (selectedText.length > 0) {
             clipEvent.clipboardData?.setData("text/plain", selectedText);
@@ -327,11 +364,11 @@ export function SuggestingModePlugin(
             inputEvent.inputType === "historyRedo"
           ) {
             inputEvent.preventDefault();
-            return true;
+            return undoSuggestion(view, controller, inputEvent.inputType === "historyRedo");
           }
           if (inputEvent.inputType === "insertParagraph") {
             inputEvent.preventDefault();
-            return suggestSplit(view, controller);
+            return suggestEnter(view, controller);
           }
           if (inputEvent.inputType === "deleteByCut") {
             inputEvent.preventDefault();
@@ -339,7 +376,7 @@ export function SuggestingModePlugin(
             if (empty) {
               return true;
             }
-            const selectedText = view.state.doc.textBetween(from, to, "\n");
+            const selectedText = clipboardText(view.state.selection.content().content);
             if (
               selectedText.length > 0 &&
               typeof navigator !== "undefined" &&
@@ -433,7 +470,7 @@ export function SuggestingModePlugin(
           const lower = event.key.toLowerCase();
           if (lower === "z" || lower === "y") {
             event.preventDefault();
-            return true;
+            return undoSuggestion(view, controller, lower === "y" || event.shiftKey);
           }
           if (lower === "b" && !event.shiftKey) {
             event.preventDefault();
@@ -496,7 +533,12 @@ export function SuggestingModePlugin(
 
         if (event.key === "Enter") {
           event.preventDefault();
-          return suggestSplit(view, controller);
+          return suggestEnter(view, controller);
+        }
+
+        if (event.key === "Tab" && suggestListLevel(view, controller, event.shiftKey)) {
+          event.preventDefault();
+          return true;
         }
 
         return false;
@@ -810,6 +852,10 @@ export function createLoroCollabExtension(
         plugins.push(SuggestingModePlugin(suggestController));
       }
       plugins.push(
+        codeBlockTabPlugin((view, outdent) => {
+          if (suggestController?.getMode() === "suggesting") suggestCodeIndent(view, suggestController, outdent);
+          else view.dispatch(indentCode(view.state, outdent).scrollIntoView());
+        }),
         markdownPastePlugin(),
         LoroSyncPlugin({ doc }),
         CommentHighlightPlugin(),
@@ -949,7 +995,10 @@ export function createParaphEditorExtensions(
           const toggle = document.createElement("button");
           toggle.type = "button";
           toggle.className = "btn btn-ghost btn-sm";
-          bar.append(select, printLabel, toggle);
+          const tabHint = document.createElement("span");
+          tabHint.className = "code-tab-hint";
+          tabHint.textContent = t("codeBlock.tabHint");
+          bar.append(select, printLabel, toggle, tabHint);
           const pre = document.createElement("pre");
           const contentDOM = document.createElement("code");
           pre.append(contentDOM);
@@ -1040,7 +1089,14 @@ export function createParaphEditorExtensions(
               themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
             }
           }
+          function syncCaret() {
+            const pos = getPos();
+            const { head } = editor.state.selection;
+            dom.classList.toggle("has-caret", editor.isEditable && editor.view.hasFocus() &&
+              pos !== undefined && head > pos && head < pos + current.nodeSize);
+          }
           function revealSourceAtSelection() {
+            syncCaret();
             if (!previews.has(language()) || sourceOpen || !editor.isEditable || !editor.view.hasFocus()) return;
             const pos = getPos();
             const { head } = editor.state.selection;
@@ -1071,6 +1127,7 @@ export function createParaphEditorExtensions(
           editor.on("update", syncPermission);
           editor.on("selectionUpdate", revealSourceAtSelection);
           editor.on("focus", revealSourceAtSelection);
+          editor.on("blur", syncCaret);
           renderBlock();
           observeTheme();
           renderPreview();
@@ -1106,6 +1163,7 @@ export function createParaphEditorExtensions(
               editor.off("update", syncPermission);
               editor.off("selectionUpdate", revealSourceAtSelection);
               editor.off("focus", revealSourceAtSelection);
+              editor.off("blur", syncCaret);
             },
           };
         };

@@ -28,7 +28,7 @@ use crate::schema::{
 
 pub const DEFAULT_COALESCE_WINDOW_MS: i64 = 5_000;
 
-const SUGGEST_ORIGIN: &str = "sys:suggest";
+const SUGGEST_ORIGIN: &str = "suggestion:edit";
 const EXPAND_AFTER_CONTENT_MARKS: &[&str] = &["bold", "italic", "strike"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +77,8 @@ pub struct SuggestOpResult {
     pub parent_id: Option<String>,
     pub created_new: bool,
     pub removed_empty_suggestion: bool,
+    /// Position of the first inserted block in the edited block list.
+    pub block_index: Option<usize>,
     pub update_bytes: Vec<u8>,
 }
 
@@ -817,6 +819,7 @@ pub fn build_suggest_text_edit(
                 parent_id: block_parent,
                 created_new: own_block.is_none(),
                 removed_empty_suggestion: false,
+                block_index: None,
                 update_bytes,
             });
         }
@@ -902,6 +905,7 @@ pub fn build_suggest_text_edit(
             parent_id: resolved_parent,
             created_new,
             removed_empty_suggestion: false,
+            block_index: None,
             update_bytes,
         });
     }
@@ -970,6 +974,7 @@ pub fn build_suggest_text_edit(
             parent_id: chosen_parent,
             created_new,
             removed_empty_suggestion,
+            block_index: None,
             update_bytes,
         });
     }
@@ -1092,6 +1097,7 @@ pub fn build_suggest_text_edit(
         parent_id: insert_parent_id,
         created_new,
         removed_empty_suggestion: false,
+        block_index: None,
         update_bytes,
     })
 }
@@ -1204,6 +1210,7 @@ pub fn build_suggest_format_edit(
         parent_id: primary_parent,
         created_new: true,
         removed_empty_suggestion: false,
+        block_index: None,
         update_bytes,
     })
 }
@@ -2047,7 +2054,8 @@ fn validate_existing_text_diff(
     let base_chars = char_attrs_snapshot(&base_text);
     let shadow_chars = char_attrs_snapshot(&shadow_text);
     let block_parent = insertion.and_then(|scope| scope.other_author_parent(actor));
-    let pending_source = has_pending_source(baseline_doc, cid) || has_pending_source(shadow, cid);
+    // Undoing a structural proposal clears its marker and restores the inline edits it replaced.
+    let pending_source = has_pending_source(shadow, cid);
 
     let mut base_pos = 0usize;
     let mut shadow_pos = 0usize;
@@ -2478,6 +2486,10 @@ fn validate_existing_list_diff(
     deleted_baseline_containers: &mut HashSet<ContainerID>,
 ) -> Result<(), SuggestViolation> {
     let base_list = baseline_doc.get_list(cid.clone());
+    // Authors can restructure their own open insertions. The other rules still apply there.
+    let own_insertion = insertion
+        .filter(|scope| scope.author_id == actor.actor_key)
+        .map(|scope| scope.id.as_str());
     let mut base_idx = 0usize;
 
     for item in items {
@@ -2494,7 +2506,8 @@ fn validate_existing_list_diff(
                     };
                     match removed {
                         ValueOrContainer::Container(Container::Map(child_map)) => {
-                            if !node_is_own_inserted_block(&child_map, &actor.actor_key)
+                            if (own_insertion.is_none()
+                                && !node_is_own_inserted_block(&child_map, &actor.actor_key))
                                 || !subtree_is_deletable_by(&child_map, &actor.actor_key, 0)
                             {
                                 return Err(SuggestViolation::UnauthorizedDeletion(format!(
@@ -2514,6 +2527,7 @@ fn validate_existing_list_diff(
                                     }
                                 }
                             }
+                            touched_ids.extend(own_insertion.map(ToOwned::to_owned));
                             collect_subtree_ids(&child_map, deleted_baseline_containers, 0);
                         }
                         ValueOrContainer::Container(Container::Text(child_text)) => {
@@ -2542,7 +2556,7 @@ fn validate_existing_list_diff(
                 base_idx += delete;
             }
             ListDiffItem::Insert { insert, is_move } => {
-                if has_pending_source(baseline_doc, cid) || has_pending_source(shadow, cid) {
+                if has_pending_source(shadow, cid) {
                     return Err(pending_source_violation());
                 }
                 if *is_move {
@@ -2553,7 +2567,8 @@ fn validate_existing_list_diff(
                 for inserted in insert {
                     match inserted {
                         ValueOrContainer::Container(Container::Map(new_map)) => {
-                            if insertion.is_some() && !is_textblock_node_name(owner_node_name) {
+                            let is_block_list = !is_textblock_node_name(owner_node_name);
+                            if insertion.is_some() && own_insertion.is_none() && is_block_list {
                                 return Err(SuggestViolation::UnauthorizedBlockMutation(
                                     "cannot insert structural blocks inside an open block insertion".to_owned(),
                                 ));
@@ -2562,7 +2577,7 @@ fn validate_existing_list_diff(
                             validate_newly_inserted_block_tree(
                                 &shadow_map,
                                 actor,
-                                None,
+                                own_insertion.filter(|_| is_block_list),
                                 insertion
                                     .and_then(|scope| scope.other_author_parent(actor))
                                     .as_deref(),
@@ -2622,6 +2637,43 @@ fn collect_subtree_ids(node_map: &LoroMap, out: &mut HashSet<ContainerID>, depth
             }
         }
     }
+}
+
+/// The containers that hold the actor's open suggestions. A change to one of them by someone
+/// else can make the actor's undo history unsafe to submit.
+pub fn own_suggestion_containers(doc: &LoroDoc, actor_key: &str) -> Vec<ContainerID> {
+    fn visit(node: &LoroMap, actor_key: &str, out: &mut HashSet<ContainerID>, depth: usize) {
+        if depth > MAX_SCHEMA_DEPTH {
+            return;
+        }
+        if block_suggestion(node).is_some_and(|meta| owned_mark(&meta, actor_key)) {
+            collect_subtree_ids(node, out, depth);
+            return;
+        }
+        let Some(children) = crate::schema::node_children(node) else {
+            return;
+        };
+        for i in 0..children.len() {
+            match children.get(i) {
+                Some(ValueOrContainer::Container(Container::Map(child))) => {
+                    visit(&child, actor_key, out, depth + 1);
+                }
+                Some(ValueOrContainer::Container(Container::Text(text)))
+                    if char_attrs_snapshot(&text).iter().any(|attrs| {
+                        attrs.iter().any(|(key, meta)| {
+                            key.starts_with("suggestion") && owned_mark(meta, actor_key)
+                        })
+                    }) =>
+                {
+                    collect_subtree_ids(node, out, depth);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    visit(&doc.get_map(ROOT_DOC_KEY), actor_key, &mut out, 0);
+    out.into_iter().collect()
 }
 
 fn validate_newly_inserted_block_tree(
@@ -2782,6 +2834,9 @@ fn validate_newly_inserted_text(
 pub(crate) const PENDING_BLOCK: &str =
     "This block contains another suggestion. Review it before changing the block.";
 
+const SEVERAL_SUGGESTIONS: &str =
+    "The selection covers several suggestions. Change them one at a time.";
+
 fn pending_source_violation() -> SuggestViolation {
     SuggestViolation::UnauthorizedBlockMutation(
         "cannot suggest an edit inside a pending structural suggestion source".to_owned(),
@@ -2805,6 +2860,8 @@ impl StructuralValidation<'_> {
         if op.is_insertion() {
             return Ok(());
         }
+        // The same update can withdraw the author's inline edits from the block it replaces.
+        let source = &self.shadow.get_map(source.id());
         let path = self
             .shadow
             .get_path_to_container(&source.id())

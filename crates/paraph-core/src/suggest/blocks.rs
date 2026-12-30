@@ -30,18 +30,27 @@ fn child_blocks(list: &LoroList, range: Range<usize>) -> Result<Vec<LoroMap>, Co
         .collect()
 }
 
-fn sibling_list(doc: &LoroDoc, id: &ContainerID) -> Result<LoroList, CoreError> {
+/// Finds a block list that the actor may restructure. Inside the actor's own open insertion,
+/// blocks change directly, so the enclosing suggestion comes with the list.
+fn sibling_list(
+    doc: &LoroDoc,
+    id: &ContainerID,
+    actor: &VerifiedActor,
+) -> Result<(LoroList, Option<String>), CoreError> {
     match collect_reachable_containers(doc).get(id) {
         Some(ContainerRole::NodeChildrenList {
             owner_node_name,
-            insertion: None,
-            ..
+            insertion,
         }) if !is_textblock_node_name(owner_node_name) && !has_pending_source(doc, id) => {
-            Ok(doc.get_list(id.clone()))
+            match insertion {
+                Some(scope) if scope.author_id != actor.actor_key => Err(invalid(PENDING_BLOCK)),
+                scope => Ok((
+                    doc.get_list(id.clone()),
+                    scope.as_ref().map(|scope| scope.id.clone()),
+                )),
+            }
         }
-        _ => Err(invalid(
-            "expected a reachable block list outside an open insertion",
-        )),
+        _ => Err(invalid(PENDING_BLOCK)),
     }
 }
 
@@ -80,78 +89,203 @@ fn with_op(meta: &JsonValue, op: BlockOp) -> JsonValue {
     value
 }
 
-fn tag_inserted_content(
-    node: &mut JsonValue,
-    meta: &JsonValue,
-    depth: usize,
+fn is_pending_source(node: &LoroMap) -> bool {
+    block_suggestion(node)
+        .and_then(|meta| block_op(&meta))
+        .is_some_and(|op| !op.is_insertion())
+}
+
+/// Collects the suggestions below a block, all of which must be the actor's own.
+fn own_ids_below(
+    node: &LoroMap,
+    actor: &VerifiedActor,
+    ids: &mut Vec<String>,
 ) -> Result<(), CoreError> {
+    let add = |meta: &LoroValue, ids: &mut Vec<String>| {
+        let id = extract_str_field(meta, "id").ok_or_else(|| invalid(PENDING_BLOCK))?;
+        if extract_str_field(meta, "authorId") != Some(actor.actor_key.as_str())
+            || extract_parent_id(meta).ok().flatten().is_some()
+        {
+            return Err(invalid(PENDING_BLOCK));
+        }
+        if !ids.iter().any(|known| known == id) {
+            ids.push(id.to_owned());
+        }
+        Ok(())
+    };
+    let Some(children) = node_children(node) else {
+        return Ok(());
+    };
+    for i in 0..children.len() {
+        match children.get(i) {
+            Some(ValueOrContainer::Container(Container::Text(text))) => {
+                for attrs in char_attrs_snapshot(&text) {
+                    for (key, meta) in &attrs {
+                        if key.starts_with("suggestion") {
+                            add(meta, ids)?;
+                        }
+                    }
+                }
+            }
+            Some(ValueOrContainer::Container(Container::Map(child))) => {
+                if let Some(meta) = block_suggestion(&child) {
+                    add(&meta, ids)?;
+                }
+                own_ids_below(&child, actor, ids)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Applies the suggestions in a copied block, which must all be the actor's own.
+/// Returns false when the node is proposed for deletion.
+fn apply_own_suggestions(
+    node: &mut JsonValue,
+    actor: &VerifiedActor,
+    depth: usize,
+) -> Result<bool, CoreError> {
     if depth > MAX_SCHEMA_DEPTH {
         return Err(crate::SchemaError::ExceedsMaxDepth {
             max_depth: MAX_SCHEMA_DEPTH,
         }
         .into());
     }
+    let own = |meta: &JsonValue| {
+        if meta["authorId"].as_str() == Some(actor.actor_key.as_str())
+            && meta.get("parentId").is_none_or(JsonValue::is_null)
+        {
+            Ok(())
+        } else {
+            Err(invalid(PENDING_BLOCK))
+        }
+    };
     let kind = node
         .get("type")
         .and_then(JsonValue::as_str)
         .ok_or_else(|| invalid("PM node missing type"))?;
-    match kind {
-        "text" => {
-            let marks = node
-                .as_object_mut()
-                .expect("typed PM node")
-                .entry("marks")
-                .or_insert_with(|| json!([]));
-            let marks = marks
-                .as_array_mut()
-                .ok_or_else(|| invalid("PM marks must be an array"))?;
-            if marks.iter().any(|mark| {
-                mark.get("type")
-                    .and_then(JsonValue::as_str)
+    if kind == "doc" {
+        return Err(invalid("cannot insert a document inside another document"));
+    }
+    if kind == "text" {
+        let Some(marks) = node.get_mut("marks") else {
+            return Ok(true);
+        };
+        let marks = marks
+            .as_array_mut()
+            .ok_or_else(|| invalid("PM marks must be an array"))?;
+        let is = |mark: &JsonValue, kind: &str| mark["type"].as_str() == Some(kind);
+        let (proposals, mut content): (Vec<_>, Vec<_>) =
+            std::mem::take(marks).into_iter().partition(|mark| {
+                mark["type"]
+                    .as_str()
                     .is_some_and(|kind| kind.starts_with("suggestion"))
-            }) {
-                return Err(invalid("cannot copy text with open suggestions"));
+            });
+        for proposal in &proposals {
+            let meta = &proposal["attrs"];
+            own(meta)?;
+            if is(proposal, "suggestionDelete") {
+                return Ok(false);
             }
-            marks.push(json!({"type": "suggestionInsert", "attrs": meta}));
-        }
-        "doc" => return Err(invalid("cannot insert a document inside another document")),
-        _ => {
-            if node
-                .get("attrs")
-                .is_some_and(|attrs| !attrs.is_object() && !attrs.is_null())
-            {
-                return Err(invalid("PM attrs must be an object"));
-            }
-            if node.get("attrs").is_some_and(JsonValue::is_null) {
-                node.as_object_mut().expect("typed PM node").remove("attrs");
-            }
-            if node
-                .get("attrs")
-                .and_then(|attrs| attrs.get(SUGGESTION_BLOCK_KEY))
-                .is_some_and(|value| !value.is_null())
-            {
-                return Err(invalid("cannot copy blocks with open suggestions"));
-            }
-            if matches!(
-                node["type"].as_str(),
-                Some("hardBreak" | "image" | "footnoteReference")
-            ) {
-                pm_attrs(node).insert(
-                    SUGGESTION_BLOCK_KEY.to_owned(),
-                    with_op(meta, BlockOp::Insert),
-                );
-            }
-            if let Some(content) = node.get_mut("content") {
-                for child in content
-                    .as_array_mut()
-                    .ok_or_else(|| invalid("PM content must be an array"))?
-                {
-                    tag_inserted_content(child, meta, depth + 1)?;
+            if is(proposal, "suggestionFormat") {
+                let mark = meta["markType"].as_str().unwrap_or_default();
+                content.retain(|existing| !is(existing, mark));
+                if meta["op"] == "add" {
+                    let mut added = json!({ "type": mark });
+                    if meta["markAttrs"].is_object() {
+                        added["attrs"] = meta["markAttrs"].clone();
+                    }
+                    content.push(added);
                 }
             }
         }
+        *marks = content;
+        return Ok(true);
     }
-    Ok(())
+    match node.get("attrs") {
+        None | Some(JsonValue::Object(_)) => {}
+        Some(JsonValue::Null) => {
+            node.as_object_mut().expect("typed PM node").remove("attrs");
+        }
+        _ => return Err(invalid("PM attrs must be an object")),
+    }
+    if let Some(attrs) = node.get_mut("attrs").and_then(JsonValue::as_object_mut) {
+        if let Some(meta) = attrs
+            .remove(SUGGESTION_BLOCK_KEY)
+            .filter(|meta| !meta.is_null())
+        {
+            own(&meta)?;
+            if !matches!(meta["op"].as_str(), Some("insert" | "split")) {
+                return Ok(false);
+            }
+        }
+    }
+    if let Some(content) = node.get_mut("content") {
+        let content = content
+            .as_array_mut()
+            .ok_or_else(|| invalid("PM content must be an array"))?;
+        let mut kept = Vec::with_capacity(content.len());
+        for mut child in std::mem::take(content) {
+            if apply_own_suggestions(&mut child, actor, depth + 1)? {
+                kept.push(child);
+            }
+        }
+        *content = kept;
+    }
+    Ok(true)
+}
+
+fn tag_inserted_content(node: &mut JsonValue, meta: &JsonValue) {
+    if node["type"] == "text" {
+        node.as_object_mut()
+            .expect("typed PM node")
+            .entry("marks")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .expect("validated PM marks")
+            .push(json!({"type": "suggestionInsert", "attrs": meta}));
+        return;
+    }
+    if matches!(
+        node["type"].as_str(),
+        Some("hardBreak" | "image" | "footnoteReference")
+    ) {
+        pm_attrs(node).insert(
+            SUGGESTION_BLOCK_KEY.to_owned(),
+            with_op(meta, BlockOp::Insert),
+        );
+    }
+    if let Some(content) = node.get_mut("content").and_then(JsonValue::as_array_mut) {
+        for child in content {
+            tag_inserted_content(child, meta);
+        }
+    }
+}
+
+/// A block as it would read with the actor's own suggestions accepted.
+fn accepted_pm(node: &LoroMap, actor: &VerifiedActor) -> Result<JsonValue, CoreError> {
+    let mut value = node_to_pm(node)?;
+    if let Some(attrs) = value.get_mut("attrs").and_then(JsonValue::as_object_mut) {
+        attrs.remove(SUGGESTION_BLOCK_KEY);
+    }
+    apply_own_suggestions(&mut value, actor, 0)?;
+    if value["attrs"].as_object().is_some_and(JsonMap::is_empty) {
+        value
+            .as_object_mut()
+            .expect("exported PM node")
+            .remove("attrs");
+    }
+    if let Some(content) = value.get_mut("content").and_then(JsonValue::as_array_mut) {
+        for text in content {
+            if text["marks"].as_array().is_some_and(Vec::is_empty) {
+                text.as_object_mut()
+                    .expect("exported PM text")
+                    .remove("marks");
+            }
+        }
+    }
+    Ok(value)
 }
 
 struct BlockEdit {
@@ -159,6 +293,12 @@ struct BlockEdit {
     range: Range<usize>,
     source_op: BlockOp,
     inserted: Vec<(JsonValue, BlockOp)>,
+}
+
+struct AppliedEdit {
+    id: String,
+    /// Where the first inserted block is. Without one, where the edit happened.
+    index: usize,
 }
 
 impl BlockEdit {
@@ -177,95 +317,306 @@ impl BlockEdit {
                 "block suggestions require an attached document and an unused id",
             ));
         }
-
-        let list = sibling_list(doc, &self.list_id)?;
+        let (list, _) = sibling_list(doc, &self.list_id, actor)?;
         if self.range.end > list.len() {
             return Err(invalid("block edit is outside the sibling list"));
         }
-        let meta = make_suggestion_meta(sug_id, actor, now_ms, None).to_json_value();
-        for (block, op) in &mut self.inserted {
+        let mut inserted = Vec::with_capacity(self.inserted.len());
+        for (mut block, op) in std::mem::take(&mut self.inserted) {
             if block.get("type").and_then(JsonValue::as_str) == Some("text") {
                 return Err(invalid("expected a block node"));
             }
-            tag_inserted_content(block, &meta, 0)?;
-            pm_attrs(block).insert(SUGGESTION_BLOCK_KEY.to_owned(), with_op(&meta, *op));
-        }
-        let mut sources = Vec::new();
-        if !self.range.is_empty() {
-            let blocks = child_blocks(&list, self.range.clone())?;
-            let source_group = (!self.inserted.is_empty())
-                .then(|| source_group_digest(blocks.iter().map(ContainerTrait::id)));
-            if let Some(group) = &source_group {
-                for (node, _) in &mut self.inserted {
-                    pm_attrs(node)[SUGGESTION_BLOCK_KEY]["sourceGroup"] = group.clone().into();
-                }
-            }
-            for (i, node) in blocks.into_iter().enumerate() {
-                if block_suggestion(&node).is_some() {
-                    return Err(invalid("block already carries a structural suggestion"));
-                }
-                if has_pending_descendants(&node) {
-                    return Err(invalid(PENDING_BLOCK));
-                }
-                let op = if self.source_op == BlockOp::Join && i == 0 {
-                    BlockOp::Delete
-                } else {
-                    self.source_op
-                };
-                let mut marker = with_op(&meta, op);
-                marker["sourceDigest"] = block_source_digest(&node)?.into();
-                if let Some(group) = &source_group {
-                    marker["sourceGroup"] = group.clone().into();
-                }
-                if self.source_op == BlockOp::Attr {
-                    marker["previousType"] = read_node_name(&node)?.into();
-                    marker["previousAttrs"] = node_attrs(&node).map_or_else(
-                        || json!({}),
-                        |attrs| {
-                            let mut previous = attrs.get_deep_value().to_json_value();
-                            previous
-                                .as_object_mut()
-                                .expect("attributes are a map")
-                                .retain(|key, value| {
-                                    key != SUGGESTION_BLOCK_KEY && !value.is_null()
-                                });
-                            previous
-                        },
-                    );
-                }
-                sources.push((node.id(), json_to_loro_value(&marker)));
+            if apply_own_suggestions(&mut block, actor, 0)? {
+                inserted.push((block, op));
             }
         }
-
-        let apply = |target: &LoroDoc| -> Result<(), CoreError> {
-            configure_loro_styles(target);
-            for (id, marker) in &sources {
-                let node = target.get_map(id.clone());
-                let attrs = node_attrs(&node)
-                    .ok_or_else(|| invalid("source block is missing its attributes container"))?;
-                attrs.insert(SUGGESTION_BLOCK_KEY, marker.clone())?;
-            }
-            let list = target.get_list(self.list_id.clone());
-            for (offset, (node, _)) in self.inserted.iter().enumerate() {
-                insert_pm_node(&list, self.range.end + offset, node)?;
-            }
-            Ok(())
-        };
+        self.inserted = inserted;
 
         let scratch = doc.fork();
-        apply(&scratch)?;
+        configure_loro_styles(&scratch);
+        self.apply_to(&scratch, actor, sug_id, now_ms)?;
         validate_doc_schema(&scratch)?;
         doc.commit();
         let previous = doc.oplog_vv();
-        apply(doc)?;
+        configure_loro_styles(doc);
+        let applied = self.apply_to(doc, actor, sug_id, now_ms)?;
         doc.commit_with(CommitOptions::new().origin(SUGGEST_ORIGIN));
         Ok(SuggestOpResult {
-            sug_id: sug_id.to_owned(),
+            created_new: applied.id == sug_id,
+            removed_empty_suggestion: !doc_contains_suggestion_id(doc, &applied.id),
+            sug_id: applied.id,
             parent_id: None,
-            created_new: true,
-            removed_empty_suggestion: false,
+            block_index: Some(applied.index),
             update_bytes: doc.export(ExportMode::updates(&previous))?,
         })
+    }
+
+    fn apply_to(
+        &self,
+        doc: &LoroDoc,
+        actor: &VerifiedActor,
+        new_id: &str,
+        now_ms: i64,
+    ) -> Result<AppliedEdit, CoreError> {
+        let (list, own_insertion) = sibling_list(doc, &self.list_id, actor)?;
+        let sources = if self.range.is_empty() {
+            Vec::new()
+        } else {
+            child_blocks(&list, self.range.clone())?
+        };
+        if let Some(id) = own_insertion {
+            for node in &sources {
+                own_ids_below(node, actor, &mut Vec::new())?;
+                if !subtree_is_deletable_by(node, &actor.actor_key, 0) {
+                    return Err(invalid(PENDING_BLOCK));
+                }
+            }
+            if !sources.is_empty() {
+                list.delete(self.range.start, sources.len())?;
+            }
+            let meta = make_suggestion_meta(&id, actor, now_ms, None).to_json_value();
+            for (offset, (block, _)) in self.inserted.iter().enumerate() {
+                let mut block = block.clone();
+                tag_inserted_content(&mut block, &meta);
+                insert_pm_node(&list, self.range.start + offset, &block)?;
+            }
+            return Ok(AppliedEdit {
+                id,
+                index: self.range.start,
+            });
+        }
+
+        // Every block in the range is the actor's own proposal or has no foreign suggestion.
+        let marker_at = |index: usize| match list.get(index) {
+            Some(ValueOrContainer::Container(Container::Map(node))) => block_suggestion(&node),
+            _ => None,
+        };
+        let id_at =
+            |index: usize| extract_str_field(&marker_at(index)?, "id").map(ToOwned::to_owned);
+        let check_own = |meta: &LoroValue| {
+            if extract_str_field(meta, "authorId") == Some(actor.actor_key.as_str())
+                && extract_parent_id(meta).ok().flatten().is_none()
+            {
+                Ok(())
+            } else {
+                Err(invalid(PENDING_BLOCK))
+            }
+        };
+        let mut block_ids: Vec<String> = Vec::new();
+        let mut inline_ids: Vec<String> = Vec::new();
+        for (offset, node) in sources.iter().enumerate() {
+            if let Some(meta) = marker_at(self.range.start + offset) {
+                check_own(&meta)?;
+                let id = id_at(self.range.start + offset).ok_or_else(|| invalid(PENDING_BLOCK))?;
+                if !block_ids.contains(&id) {
+                    block_ids.push(id);
+                }
+            }
+            own_ids_below(node, actor, &mut inline_ids)?;
+        }
+        if self.range.is_empty() && self.range.start > 0 && self.range.start < list.len() {
+            // A block between the parts of one proposal has to join it.
+            if let Some(id) = id_at(self.range.start)
+                .filter(|id| Some(id) == id_at(self.range.start - 1).as_ref())
+            {
+                check_own(&marker_at(self.range.start).expect("block has a suggestion"))?;
+                block_ids.push(id);
+            }
+        }
+        let outside = |id: &String| {
+            (0..list.len()).any(|i| !self.range.contains(&i) && id_at(i).as_ref() == Some(id))
+        };
+        // Keep the id of a proposal that reaches outside the range. Two of them cannot be merged.
+        let reaching: Vec<&String> = block_ids.iter().filter(|id| outside(id)).collect();
+        if reaching.len() > 1 {
+            return Err(invalid(SEVERAL_SUGGESTIONS));
+        }
+        let amends = !block_ids.is_empty();
+        let id = reaching
+            .first()
+            .copied()
+            .or(block_ids.first())
+            .or(inline_ids.first())
+            .map_or(new_id, String::as_str)
+            .to_owned();
+        let meta = make_suggestion_meta(&id, actor, now_ms, None).to_json_value();
+
+        let mut start = self.range.start;
+        while start > 0 && id_at(start - 1).as_ref() == Some(&id) {
+            start -= 1;
+        }
+        let mut end = self.range.end;
+        while end < list.len() && id_at(end).as_ref() == Some(&id) {
+            end += 1;
+        }
+        let had_split = (start..end)
+            .any(|i| marker_at(i).and_then(|meta| block_op(&meta)) == Some(BlockOp::Split));
+
+        // Remove the actor's own blocks. Committed blocks stay and are proposed for deletion.
+        let mut removed = 0;
+        let mut new_sources = HashSet::new();
+        for (offset, node) in sources.iter().enumerate().rev() {
+            match block_suggestion(node).and_then(|meta| block_op(&meta)) {
+                Some(op) if op.is_insertion() => {
+                    if !subtree_is_deletable_by(node, &actor.actor_key, 0) {
+                        return Err(invalid(PENDING_BLOCK));
+                    }
+                    list.delete(self.range.start + offset, 1)?;
+                    removed += 1;
+                }
+                Some(_) => {}
+                None => {
+                    let mut ids = Vec::new();
+                    own_ids_below(node, actor, &mut ids)?;
+                    for id in ids {
+                        withdraw_in_node(node, &id, actor, &mut false, 0)?;
+                    }
+                    new_sources.insert(node.id());
+                }
+            }
+        }
+        let index = self.range.end - removed;
+        for (offset, (block, op)) in self.inserted.iter().enumerate() {
+            let mut block = block.clone();
+            tag_inserted_content(&mut block, &meta);
+            let op = if *op == BlockOp::Split && amends && !had_split {
+                BlockOp::Insert
+            } else {
+                *op
+            };
+            pm_attrs(&mut block).insert(SUGGESTION_BLOCK_KEY.to_owned(), with_op(&meta, op));
+            insert_pm_node(&list, index + offset, &block)?;
+        }
+        let end = end - removed + self.inserted.len();
+
+        // Each run of sources and the blocks that follow it form one replacement.
+        let mut index = index;
+        let mut blocks = if start < end {
+            child_blocks(&list, start..end)?
+        } else {
+            Vec::new()
+        };
+        let is_insertion = |node: &LoroMap| {
+            block_suggestion(node)
+                .and_then(|meta| block_op(&meta))
+                .is_some_and(BlockOp::is_insertion)
+        };
+        let mut group_end = blocks.len();
+        while group_end > 0 {
+            let inserted_at = blocks[..group_end]
+                .iter()
+                .rposition(|node| !is_insertion(node))
+                .map_or(0, |i| i + 1);
+            let group_start = blocks[..inserted_at]
+                .iter()
+                .rposition(is_insertion)
+                .map_or(0, |i| i + 1);
+            let sources = &blocks[group_start..inserted_at];
+            let replacements = &blocks[inserted_at..group_end];
+            if amends && !sources.is_empty() && sources.len() == replacements.len() {
+                let mut unchanged = true;
+                for (source, replacement) in sources.iter().zip(replacements) {
+                    unchanged &= accepted_pm(source, actor)? == accepted_pm(replacement, actor)?;
+                }
+                if unchanged {
+                    // The edits cancelled out, so nothing is left to review here.
+                    for source in sources {
+                        node_attrs(source)
+                            .ok_or_else(|| invalid("source block has no attributes"))?
+                            .delete(SUGGESTION_BLOCK_KEY)?;
+                    }
+                    list.delete(start + inserted_at, replacements.len())?;
+                    if index >= start + inserted_at {
+                        let offset = index - start - inserted_at;
+                        index = if offset < replacements.len() {
+                            start + group_start + offset
+                        } else {
+                            index - replacements.len()
+                        };
+                    }
+                    blocks.truncate(group_start);
+                    group_end = group_start;
+                    continue;
+                }
+            }
+            let group = (!sources.is_empty() && !replacements.is_empty())
+                .then(|| source_group_digest(sources.iter().map(ContainerTrait::id)));
+            for (i, node) in sources.iter().enumerate() {
+                self.mark_source(
+                    node,
+                    &meta,
+                    group.as_deref(),
+                    i == 0,
+                    amends,
+                    new_sources.contains(&node.id()),
+                )?;
+            }
+            for node in replacements {
+                let current = block_suggestion(node).expect("inserted block has a suggestion");
+                if extract_str_field(&current, "sourceGroup") == group.as_deref() {
+                    continue;
+                }
+                let mut marker = current.to_json_value();
+                set_source_group(&mut marker, group.as_deref());
+                node_attrs(node)
+                    .expect("inserted block has attributes")
+                    .insert(SUGGESTION_BLOCK_KEY, json_to_loro_value(&marker))?;
+            }
+            group_end = group_start;
+        }
+        Ok(AppliedEdit { id, index })
+    }
+
+    fn mark_source(
+        &self,
+        node: &LoroMap,
+        meta: &JsonValue,
+        group: Option<&str>,
+        is_first: bool,
+        amends: bool,
+        is_new: bool,
+    ) -> Result<(), CoreError> {
+        let attrs = node_attrs(node)
+            .ok_or_else(|| invalid("source block is missing its attributes container"))?;
+        if !is_new {
+            let current = block_suggestion(node).expect("pending source has a suggestion");
+            if extract_str_field(&current, "sourceGroup") == group
+                && extract_str_field(&current, "id") == meta["id"].as_str()
+            {
+                return Ok(());
+            }
+        }
+        let op = if !is_new || amends || (self.source_op == BlockOp::Join && is_first) {
+            BlockOp::Delete
+        } else {
+            self.source_op
+        };
+        let mut marker = with_op(meta, op);
+        marker["sourceDigest"] = block_source_digest(node)?.into();
+        set_source_group(&mut marker, group);
+        if op == BlockOp::Attr {
+            marker["previousType"] = read_node_name(node)?.into();
+            let mut previous = attrs.get_deep_value().to_json_value();
+            previous
+                .as_object_mut()
+                .expect("attributes are a map")
+                .retain(|key, value| key != SUGGESTION_BLOCK_KEY && !value.is_null());
+            marker["previousAttrs"] = previous;
+        }
+        attrs.insert(SUGGESTION_BLOCK_KEY, json_to_loro_value(&marker))?;
+        Ok(())
+    }
+}
+
+fn set_source_group(marker: &mut JsonValue, group: Option<&str>) {
+    match group {
+        Some(group) => marker["sourceGroup"] = group.into(),
+        None => {
+            marker
+                .as_object_mut()
+                .expect("suggestion metadata is a map")
+                .remove("sourceGroup");
+        }
     }
 }
 
@@ -380,15 +731,23 @@ pub fn build_suggest_join_blocks(
     validate_doc_schema(doc)?;
     let (list, index) = block_position(&doc.get_map(ROOT_DOC_KEY), left_block_id)
         .ok_or_else(|| invalid("left block is not reachable"))?;
-    let range = index..index + 2;
-    let blocks = child_blocks(&list, range.clone())?;
-    for block in &blocks {
+    // Blocks already proposed for deletion do not separate the two that the author sees.
+    let following = child_blocks(&list, index..list.len())?;
+    let end = following
+        .iter()
+        .skip(1)
+        .position(|block| !is_pending_source(block))
+        .ok_or_else(|| invalid("join requires adjacent paragraphs or headings"))?
+        + 1;
+    let range = index..index + end + 1;
+    let blocks = [&following[0], &following[end]];
+    for block in blocks {
         if !matches!(read_node_name(block)?.as_str(), "paragraph" | "heading") {
             return Err(invalid("join requires adjacent paragraphs or headings"));
         }
     }
-    let mut left = node_to_pm(&blocks[0])?;
-    let right = node_to_pm(&blocks[1])?;
+    let mut left = node_to_pm(blocks[0])?;
+    let right = node_to_pm(blocks[1])?;
     let content = left
         .as_object_mut()
         .expect("exported PM node")
@@ -505,9 +864,10 @@ pub fn build_suggest_block_attr(
     now_ms: i64,
 ) -> Result<SuggestOpResult, CoreError> {
     validate_doc_schema(doc)?;
-    let list = sibling_list(doc, parent_list_id)?;
+    let (list, _) = sibling_list(doc, parent_list_id, actor)?;
     let blocks = child_blocks(&list, range.clone())?
         .iter()
+        .filter(|block| !is_pending_source(block))
         .map(node_to_pm)
         .collect::<Result<Vec<_>, _>>()?;
     let converted = match target_type {
@@ -518,13 +878,6 @@ pub fn build_suggest_block_attr(
                     return Err(invalid(
                         "heading or paragraph conversion requires text blocks",
                     ));
-                }
-                if block
-                    .get("attrs")
-                    .and_then(|attrs| attrs.get(SUGGESTION_BLOCK_KEY))
-                    .is_some_and(|value| !value.is_null())
-                {
-                    return Err(invalid("block already carries a structural suggestion"));
                 }
                 block["type"] = target_type.into();
                 block["attrs"] = JsonValue::Object(attrs.clone());

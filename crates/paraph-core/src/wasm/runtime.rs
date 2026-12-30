@@ -809,6 +809,10 @@ impl UndoManager {
         self.inner.undo_count()
     }
 
+    pub fn clear(&self) {
+        self.inner.clear();
+    }
+
     #[wasm_bindgen(js_name = canUndo)]
     pub fn can_undo(&self) -> bool {
         self.inner.can_undo()

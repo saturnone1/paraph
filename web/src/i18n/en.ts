@@ -355,6 +355,7 @@ export const en = {
   "slash.divider": "Divider",
 
   // Code / Diagram / Math / Wiki
+  "codeBlock.tabHint": "Tab indents · Esc, then Tab moves on",
   "codeBlock.languageAria": "Code language",
   "codeBlock.plainText": "Plain text",
   "codeBlock.source": "Source",
@@ -371,6 +372,7 @@ export const en = {
   "codeBlock.mathTooLong": "This equation is longer than 15,000 characters.",
   "codeBlock.mathRenderError": "Could not render this equation.",
   "codeBlock.mathLoaderError": "Could not load the math renderer.",
+  "wiki.linkedDocument": "Document link",
   "wiki.docUnavailable": "Document unavailable",
   "wiki.docTitle": "{title} ({slug})",
 
@@ -514,6 +516,13 @@ export const en = {
   "suggestions.replyToSuggestion": "Reply to suggestion",
   "suggestions.toAria": "to",
   "suggestions.conflictApplyFailed": "This suggestion conflicts with recent edits to that block and could not be applied.",
+  "suggestions.pendingBlock": "Another suggestion or a proposed deletion covers this block. Review or withdraw it first.",
+  "suggestions.severalSuggestions": "The selection covers several suggestions. Change them one at a time.",
+  "suggestions.withdrawBlocked": "Someone else has edited this suggestion, so it cannot be withdrawn. Ask an editor to review it.",
+  "suggestions.notPossible": "This change cannot be suggested here. Select another place or make smaller changes.",
+  "suggestions.listLevel": "This list item cannot move to another level.",
+  "suggestions.nothingToUndo": "You have no suggested edit to undo. Suggestions that were reviewed or edited by others cannot be undone.",
+  "suggestions.nothingToRedo": "You have no suggested edit to redo.",
   "suggestions.formatNeedsText": "Select the text to format. Code blocks cannot take formatting suggestions.",
   "suggestions.changed": "Suggestion changed. Review it again.",
   "suggestions.acceptedSingle": "Accepted suggestion",

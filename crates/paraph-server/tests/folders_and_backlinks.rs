@@ -678,6 +678,53 @@ async fn backlinks(alice: &Client, bob: &Client, bob_id: Uuid) {
     )
     .await;
 
+    // Excerpts and titles name a linked document only for people who can open it.
+    let secret = alice
+        .doc(json!({"title":"Secret plan","slug":"secret-plan"}))
+        .await;
+    let mixed = alice
+        .doc(json!({"title":"Mixed","markdown":"See [[target-doc]], [[secret-plan]], and [[missing-doc]]."}))
+        .await;
+    alice
+        .request(
+            "POST",
+            &format!("{DOCS}/{}/members", id(&mixed)),
+            json!({"userId":bob_id,"role":"view"}),
+            201,
+        )
+        .await;
+    let titles = "/api/v1/doc-titles?slugs=target-doc,secret-plan,missing-doc";
+    for (client, excerpt, count) in [
+        (
+            alice,
+            "See Target, Secret plan, and [[missing-doc]].",
+            2usize,
+        ),
+        (bob, "See Target, [[secret-plan]], and [[missing-doc]].", 1),
+    ] {
+        let docs = client.get(DOCS).await;
+        let listed = docs["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|doc| doc["id"] == mixed["id"])
+            .unwrap();
+        assert_eq!(listed["excerpt"], excerpt);
+        assert_eq!(
+            client.get(titles).await["items"].as_array().unwrap().len(),
+            count
+        );
+    }
+    assert_eq!(
+        outsider.request("GET", titles, Value::Null, 200).await["data"]["items"],
+        json!([])
+    );
+    for doc in [&mixed, &secret] {
+        alice
+            .request("DELETE", &format!("{DOCS}/{}", id(doc)), Value::Null, 200)
+            .await;
+    }
+
     // A token scoped to the target cannot see other documents that link to it.
     let doc_token = alice
         .token(json!({"name":"doc","scopeType":"doc","scopeDocId":target_id,"roleCeiling":"view"}))

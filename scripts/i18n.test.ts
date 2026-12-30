@@ -90,8 +90,8 @@ test("server API errors and WASM messages localize to Korean", () => {
   });
   expect(localizeSuggestionSummary("Format: bold off → on, Link no link → https://a.test", "format")).toEqual({
     label: "서식:",
-    detail: "굵게 해제 → 적용, 링크 링크 없음 → https://a.test",
-    fullText: "서식: 굵게 해제 → 적용, 링크 링크 없음 → https://a.test",
+    detail: "굵게 해제 → 적용, 링크 추가 (https://a.test)",
+    fullText: "서식: 굵게 해제 → 적용, 링크 추가 (https://a.test)",
   });
   expect(localizeSuggestionSummary("Insert 3 blocks", "multi_block").label).toBe("블록 3개 삽입");
   expect(

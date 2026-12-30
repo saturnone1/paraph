@@ -40,6 +40,7 @@ import {
   updateDocMeta,
 } from "../api/client";
 import { locale, t } from "../i18n";
+import { excerptText } from "../utils/doc-excerpt";
 import { localizeMarkdownWarnings, localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { useOpeningStore } from "../stores/opening";
@@ -1040,7 +1041,7 @@ onBeforeUnmount(() => {
                       #{{ row.doc.tags.join(" #") }}
                     </span>
                   </div>
-                  <div class="doc-row-sub">{{ row.doc.excerpt }}</div>
+                  <div class="doc-row-sub">{{ excerptText(row.doc.excerpt) }}</div>
                   <div v-if="!row.doc.trashedAt && (reviewLabel(row.doc.reviewStatus) || row.doc.openSuggestionsCount)"
                     class="doc-col-status">
                     <span v-if="reviewLabel(row.doc.reviewStatus)" :class="row.doc.reviewStatus">

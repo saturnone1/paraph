@@ -4,13 +4,18 @@ import {
   safeSetSelection, type WasmBlockConversion, type WasmNodeAttrs,
 } from "loro-prosemirror";
 import { type LoroDoc, LoroList, LoroMap, type ContainerID, type WasmSuggestOpResult } from "loro-prosemirror/wasm";
+import { chainCommands, joinBackward, joinForward, liftEmptyBlock, splitBlock } from "@tiptap/pm/commands";
+import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
+import type { Mapping } from "@tiptap/pm/transform";
 import { Fragment, type Node, type ResolvedPos, Slice } from "prosemirror-model";
-import { Selection } from "prosemirror-state";
+import { type Command, EditorState, NodeSelection, Selection, TextSelection, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { EditorInteractionMode } from "loro-prosemirror";
 import type { WasmSuggestFormatMarkType, WasmSuggestFormatOp } from "../wasm/bridge";
 
 import { authorSlotFromId } from "../utils/presentation";
+
+export type SuggestRejection = "formatNeedsText" | "pendingBlock" | "listLevel" | "nothingToUndo" | "nothingToRedo";
 
 export interface SuggestModeController {
   getMode: () => EditorInteractionMode;
@@ -21,8 +26,8 @@ export interface SuggestModeController {
     containerId: ContainerID, start: number, end: number, mark: WasmSuggestFormatMarkType,
     op: WasmSuggestFormatOp, attrs?: Record<string, unknown> | null, id?: string,
   ) => WasmSuggestOpResult | null;
-  /** Tells the user that the selection has no text that can take a format. */
-  formatRejected: () => void;
+  /** Tells the user why an edit cannot be suggested. */
+  rejected: (reason: SuggestRejection) => void;
   applyBlockEdit: (operation: (actor: string, id: string, now: number) => WasmSuggestOpResult) => WasmSuggestOpResult | null;
 }
 
@@ -74,36 +79,190 @@ function blockList(sync: LoroSyncPluginState, $pos: ResolvedPos, depth: number) 
   return list instanceof LoroList && list.length === parent.childCount ? list : null;
 }
 
-function selectInserted(view: EditorView, id: string, end = false, offset = 0) {
-  const blocks: number[] = [];
-  view.state.doc.descendants((node, pos) => {
-    const marker = getSuggestionBlock(node.attrs.suggestionBlock);
-    if (marker?.id === id && (marker.op === "insert" || marker.op === "split")) {
-      blocks.push(end ? pos + node.nodeSize : pos + 1 + offset);
-      return false;
-    }
-    return true;
+function pendingSource(node: Node) {
+  const op = getSuggestionBlock(node.attrs.suggestionBlock)?.op;
+  return op !== undefined && op !== "insert" && op !== "split";
+}
+
+/** Whether a block, or everything in it, is already proposed for deletion or replacement. */
+function isGone(node: Node): boolean {
+  if (pendingSource(node)) return true;
+  if (node.isTextblock || node.isLeaf || !node.childCount) return false;
+  for (let i = 0; i < node.childCount; i += 1) if (!isGone(node.child(i))) return false;
+  return true;
+}
+
+function liveIndexes(parent: Node) {
+  return Array.from({ length: parent.childCount }, (_, index) => index).filter((index) => !isGone(parent.child(index)));
+}
+
+/** The document that the author is proposing, without the blocks that it replaces. */
+function projectLive(state: EditorState): { live: EditorState; mapping: Mapping } | null {
+  const { doc, selection, storedMarks, tr } = state;
+  if (isGone(doc)) return null;
+  const gone: { from: number; to: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isInline) return false;
+    if (!isGone(node)) return !node.isTextblock;
+    gone.push({ from: pos, to: pos + node.nodeSize });
+    return false;
   });
-  const pos = end ? blocks.at(-1) : blocks[0];
-  if (pos !== undefined) {
-    const selection = Selection.near(view.state.doc.resolve(pos), end ? -1 : 1);
-    view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+  for (const { from, to } of gone.reverse()) tr.delete(from, to);
+  if (gone.length) {
+    const from = tr.mapping.map(selection.from, 1);
+    const to = Math.max(from, tr.mapping.map(selection.to, -1));
+    tr.setSelection(selection instanceof NodeSelection && to > from
+      ? NodeSelection.create(tr.doc, from)
+      : TextSelection.between(tr.doc.resolve(from), tr.doc.resolve(to)));
   }
+  return { live: EditorState.create({ doc: tr.doc, selection: tr.selection, storedMarks }), mapping: tr.mapping };
+}
+
+/** Text the author already proposed to delete is left out of a replacement block. */
+function struckBefore(node: Node, offset: number) {
+  let size = 0;
+  node.descendants((child, pos) => {
+    if (child.isText && pos + 1 < offset && child.marks.some((mark) => mark.type.name === "suggestionDelete")) {
+      size += Math.min(child.nodeSize, offset - pos - 1);
+    }
+  });
+  return size;
+}
+
+function childPos(parent: Node, start: number, index: number) {
+  let pos = start;
+  for (let i = 0; i < index; i += 1) pos += parent.child(i).nodeSize;
+  return pos;
+}
+
+/** Proposes the blocks that a transaction on the live document changed. */
+function suggestChange(view: EditorView, controller: SuggestModeController, live: EditorState, tr: Transaction): boolean {
+  const sync = loroSyncPluginKey.getState(view.state);
+  if (!sync || !tr.docChanged) return true;
+  let real: Node = view.state.doc;
+  let before = live.doc;
+  let after = tr.doc;
+  let realStart = 0;
+  let afterStart = 0;
+  let depth = 0;
+  let start = 0;
+  let tail = 0;
+  // Find the innermost block list that holds the whole change.
+  for (;;) {
+    start = tail = 0;
+    const shared = Math.min(before.childCount, after.childCount);
+    while (start < shared && before.child(start).eq(after.child(start))) start += 1;
+    while (tail < shared - start &&
+        before.child(before.childCount - 1 - tail).eq(after.child(after.childCount - 1 - tail))) tail += 1;
+    if (before.childCount - tail !== start + 1 || after.childCount - tail !== start + 1) break;
+    const from = before.child(start);
+    const to = after.child(start);
+    if (from.isTextblock || from.isLeaf || !from.sameMarkup(to)) break;
+    const index = liveIndexes(real)[start];
+    if (index === undefined) return true;
+    realStart = childPos(real, realStart, index) + 1;
+    afterStart = childPos(after, afterStart, start) + 1;
+    real = real.child(index);
+    before = from;
+    after = to;
+    depth += 1;
+  }
+  const beforeEnd = before.childCount - tail;
+  const afterEnd = after.childCount - tail;
+  if (start === beforeEnd && start === afterEnd) return true;
+  const list = blockList(sync, view.state.doc.resolve(realStart), depth);
+  if (!list) return true;
+
+  const indexes = liveIndexes(real);
+  const first = start < beforeEnd ? indexes[start]! : start > 0 ? indexes[start - 1]! + 1 : 0;
+  const last = start < beforeEnd ? indexes[beforeEnd - 1]! + 1 : first;
+  const blocks = Array.from({ length: afterEnd - start }, (_, index) => after.child(start + index));
+  const result = controller.applyBlockEdit((actor, id, now) =>
+    replaceBlocks(sync.doc, list, first, last, blocks, actor, id, now));
+  if (!result) return true;
+
+  const next = view.state.doc;
+  const parent = next.resolve(realStart).parent;
+  const added = parent.childCount - real.childCount;
+  const place = (pos: number) => {
+    const $pos = tr.doc.resolve(pos);
+    if ($pos.depth < depth) return realStart;
+    const index = $pos.index(depth);
+    const child = after.maybeChild(index);
+    let offset = pos - childPos(after, afterStart, index);
+    let target: number | undefined;
+    if (index < start) target = indexes[index];
+    else if (index < afterEnd) {
+      target = (result.blockIndex ?? first) + index - start;
+      if (child) offset -= struckBefore(child, offset);
+    } else {
+      const old = indexes[beforeEnd + index - afterEnd];
+      target = old === undefined ? undefined : old + added;
+    }
+    if (target === undefined || target > parent.childCount) return next.content.size;
+    return Math.min(next.content.size, childPos(parent, realStart, target) + offset);
+  };
+  const { anchor, head } = tr.selection;
+  view.dispatch(view.state.tr.setSelection(
+    TextSelection.between(next.resolve(place(anchor)), next.resolve(place(head)))).scrollIntoView());
+  return true;
+}
+
+/** Runs an editing command on the live document and proposes its result. Returns false when it does not apply. */
+export function suggestCommand(view: EditorView, controller: SuggestModeController, command: Command): boolean {
+  const { $from, empty } = view.state.selection;
+  const live = projectLive(view.state)?.live;
+  // A caret in a block proposed for deletion has no place in the live document.
+  if (!live || (empty && Array.from({ length: $from.depth }, (_, i) => $from.node(i + 1)).some(isGone))) {
+    controller.rejected("pendingBlock");
+    return true;
+  }
+  let change: Transaction | undefined;
+  if (!command(live, (tr) => { change = tr; }) || !change) return false;
+  return suggestChange(view, controller, live, change);
+}
+
+function listItemType(view: EditorView) {
+  const { $from } = view.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const { type } = $from.node(depth);
+    if (type.name === "listItem" || type.name === "taskItem") return type;
+  }
+  return undefined;
+}
+
+/** Proposes a deeper or shallower level for the selected list items. */
+export function suggestListLevel(view: EditorView, controller: SuggestModeController, outdent: boolean): boolean {
+  const item = listItemType(view);
+  if (!item) return false;
+  if (!suggestCommand(view, controller, outdent ? liftListItem(item) : sinkListItem(item))) {
+    controller.rejected("listLevel");
+  }
+  return true;
 }
 
 export function suggestSplit(view: EditorView, controller: SuggestModeController) {
   const { $from, empty } = view.state.selection;
+  const item = listItemType(view);
+  const inItem = $from.depth > 1 && $from.node($from.depth - 1).type === item;
+  if (!empty || $from.parent.type.name !== "paragraph" || inItem || ($from.depth > 1 && !$from.parent.content.size)) {
+    const attrs = item?.name === "taskItem" ? { checked: false } : undefined;
+    suggestCommand(view, controller, chainCommands(
+      ...(item ? [splitListItem(item, attrs)] : []), liftEmptyBlock, splitBlock,
+    ));
+    return true;
+  }
   const sync = loroSyncPluginKey.getState(view.state);
   const id = sync && containerIdAt(sync, $from);
-  if (!sync || !id || !empty || $from.parent.type.name !== "paragraph") return true;
+  if (!sync || !id) return true;
+  const start = $from.start($from.depth - 1);
   const result = controller.applyBlockEdit((actor, sugId, now) =>
     sync.doc.suggestSplitParagraph(id, $from.parentOffset, actor, sugId, now),
   );
-  if (result) {
-    view.state.doc.descendants((node, pos) => {
-      const marker = getSuggestionBlock(node.attrs.suggestionBlock);
-      if (marker?.id === result.sugId && marker.op === "split") safeSetSelection(view, pos + 1);
-    });
+  if (result && result.blockIndex !== null) {
+    const { parent } = view.state.doc.resolve(start);
+    safeSetSelection(view, childPos(parent, start, result.blockIndex + 1) + 1);
+    view.dispatch(view.state.tr.scrollIntoView());
   }
   return true;
 }
@@ -112,18 +271,46 @@ export function suggestJoin(view: EditorView, controller: SuggestModeController,
   const { $from } = view.state.selection;
   const sync = loroSyncPluginKey.getState(view.state);
   if (!sync || $from.depth === 0) return true;
-  const parent = $from.node($from.depth - 1);
-  const index = $from.index($from.depth - 1) - Number(backward);
-  const left = parent.maybeChild(index);
-  const right = parent.maybeChild(index + 1);
-  if (!left || !right || ![left, right].every((node) => ["paragraph", "heading"].includes(node.type.name))) return true;
-  const id = containerIdAt(sync, view.state.doc.resolve($from.posAtIndex(index, $from.depth - 1) + 1));
+  if (isGone($from.parent)) {
+    controller.rejected("pendingBlock");
+    return true;
+  }
+  const depth = $from.depth - 1;
+  const parent = $from.node(depth);
+  const live = liveIndexes(parent);
+  const index = live.indexOf($from.index(depth)) - Number(backward);
+  const left = live[index];
+  const right = live[index + 1];
+  if (left === undefined || right === undefined ||
+      ![left, right].every((child) => ["paragraph", "heading"].includes(parent.child(child).type.name))) {
+    suggestCommand(view, controller, backward ? joinBackward : joinForward);
+    return true;
+  }
+  const id = containerIdAt(sync, view.state.doc.resolve($from.posAtIndex(left, depth) + 1));
   if (!id) return true;
+  const start = $from.start(depth);
+  const { content } = parent.child(left);
+  const offset = content.size - struckBefore(parent.child(left), content.size + 1);
   const result = controller.applyBlockEdit((actor, sugId, now) =>
     sync.doc.suggestJoinBlocks(id, actor, sugId, now),
   );
-  if (result) selectInserted(view, result.sugId, false, left.content.size);
+  if (result && result.blockIndex !== null) {
+    safeSetSelection(view, childPos(view.state.doc.resolve(start).parent, start, result.blockIndex) + 1 + offset);
+  }
   return true;
+}
+
+/** The text block that holds a position, counted from the start of a range of blocks. */
+function textblockOffset(doc: Node, from: number, pos: number) {
+  let count = 0;
+  let offset = 0;
+  doc.nodesBetween(from, pos, (node, start) => {
+    if (start < from || !node.isTextblock || isGone(node)) return !isGone(node);
+    count += 1;
+    offset = pos - start - 1 - struckBefore(node, pos - start);
+    return false;
+  });
+  return { count, offset };
 }
 
 export function suggestBlockStyle(
@@ -134,6 +321,16 @@ export function suggestBlockStyle(
 ) {
   const { $from, $to } = view.state.selection;
   const sync = loroSyncPluginKey.getState(view.state);
+  const schema = view.state.schema;
+  const item = type === "taskList" ? schema.nodes.taskItem
+    : type === "bulletList" || type === "orderedList" ? schema.nodes.listItem : undefined;
+  for (let depth = $from.depth; item && depth > 0; depth -= 1) {
+    // The same list button takes the items out of the list, as it does in editing mode.
+    if ($from.node(depth).type.name === type) {
+      suggestCommand(view, controller, liftListItem(item));
+      return;
+    }
+  }
   let depth = $from.sharedDepth($to.pos);
   if ($from.node(depth).isTextblock) depth -= 1;
   const parent = $from.node(depth);
@@ -142,10 +339,12 @@ export function suggestBlockStyle(
   const start = $from.index(depth);
   const end = $to.indexAfter(depth);
   if (start >= end) return;
-  const originals = Array.from({ length: end - start }, (_, index) => parent.child(start + index));
-  const schema = view.state.schema;
-  const item = type === "taskList" ? schema.nodes.taskItem
-    : type === "bulletList" || type === "orderedList" ? schema.nodes.listItem : undefined;
+  const originals = Array.from({ length: end - start }, (_, index) => parent.child(start + index))
+    .filter((node) => !isGone(node));
+  if (!originals.length) return controller.rejected("pendingBlock");
+  const parentStart = $from.start(depth);
+  const caret = textblockOffset(view.state.doc, childPos(parent, parentStart, start), view.state.selection.head);
+  let result: WasmSuggestOpResult | null;
   if (item && originals.some((node) => node.type.name !== "paragraph")) {
     const paragraph = schema.nodes.paragraph;
     const target = schema.nodes[type];
@@ -153,11 +352,22 @@ export function suggestBlockStyle(
     const listItems = originals.map((node) => item.create(null, node.type.name === "paragraph"
       ? node
       : node.type.name === "heading" ? paragraph.create(null, node.content) : [paragraph.create(), node]));
-    controller.applyBlockEdit((actor, id, now) =>
+    result = controller.applyBlockEdit((actor, id, now) =>
       replaceBlocks(sync.doc, list, start, end, [target.create(attrs, listItems)], actor, id, now, true));
-    return;
+  } else {
+    result = controller.applyBlockEdit((actor, id, now) =>
+      sync.doc.suggestBlockAttr(list.id, start, end, type, attrs, actor, id, now));
   }
-  controller.applyBlockEdit((actor, id, now) => sync.doc.suggestBlockAttr(list.id, start, end, type, attrs, actor, id, now));
+  if (!result || result.blockIndex === null || !caret.count) return;
+  let count = 0;
+  const { doc } = view.state;
+  const from = childPos(doc.resolve(parentStart).parent, parentStart, result.blockIndex);
+  doc.nodesBetween(from, doc.content.size, (node, pos) => {
+    if (pos < from || !node.isTextblock) return count < caret.count;
+    count += 1;
+    if (count === caret.count) safeSetSelection(view, pos + 1 + Math.min(caret.offset, node.content.size));
+    return false;
+  });
 }
 
 function cleanClipboard(node: Node): Node {
@@ -171,42 +381,29 @@ function replaceBlocks(
   doc: LoroDoc, list: LoroList, start: number, end: number, blocks: Node[],
   actor: string, id: string, now: number, isFormatting = false,
 ): WasmSuggestOpResult {
-  const clean = blocks.map((node) => cleanClipboard(node).toJSON());
-  if (start === end) return doc.suggestInsertBlocks(list.id, start, clean, actor, id, now);
-  if (!clean.length) return doc.suggestDeleteMultiblock(list.id, start, end, actor, id, now);
-  return doc.suggestReplaceBlocks(list.id, start, end, clean, isFormatting, actor, id, now);
+  // The author's own suggestions in these blocks become part of the new proposal.
+  const content = blocks.map((node) => node.toJSON());
+  if (start === end) return doc.suggestInsertBlocks(list.id, start, content, actor, id, now);
+  if (!content.length) return doc.suggestDeleteMultiblock(list.id, start, end, actor, id, now);
+  return doc.suggestReplaceBlocks(list.id, start, end, content, isFormatting, actor, id, now);
 }
 
 export function suggestRangeEdit(
   view: EditorView, controller: SuggestModeController, from: number, to: number, slice = Slice.empty,
 ): boolean {
-  const { state } = view;
-  const sync = loroSyncPluginKey.getState(state);
-  if (!sync) return true;
-  const $from = state.doc.resolve(from);
-  let depth = $from.sharedDepth(to);
-  if ($from.node(depth).isTextblock) depth -= 1;
-  const parent = $from.node(depth);
-  const list = blockList(sync, $from, depth);
-  if (!list) return true;
-
+  const projected = projectLive(view.state);
+  if (!projected) {
+    controller.rejected("pendingBlock");
+    return true;
+  }
+  const { live, mapping } = projected;
   const clean = new Slice(Fragment.from(Array.from({ length: slice.content.childCount }, (_, index) =>
     cleanClipboard(slice.content.child(index)))), slice.openStart, slice.openEnd);
-  const tr = state.tr.replaceRange(from, to, clean);
-  if (!tr.docChanged) return true;
-  const parentPos = depth === 0 ? 0 : $from.before(depth);
-  const next = depth === 0 ? tr.doc : tr.doc.nodeAt(parentPos);
-  if (!next || next.type !== parent.type) return true;
-  let start = 0;
-  let tail = 0;
-  while (start < Math.min(parent.childCount, next.childCount) && parent.child(start).eq(next.child(start))) start += 1;
-  while (tail < Math.min(parent.childCount, next.childCount) - start &&
-      parent.child(parent.childCount - 1 - tail).eq(next.child(next.childCount - 1 - tail))) tail += 1;
-  const end = parent.childCount - tail;
-  const blocks = Array.from({ length: next.childCount - start - tail }, (_, index) => next.child(start + index));
-  if (start === end && !blocks.length) return true;
-  const result = controller.applyBlockEdit((actor, id, now) =>
-    replaceBlocks(sync.doc, list, start, end, blocks, actor, id, now));
-  if (result && blocks.length) selectInserted(view, result.sugId, Boolean(slice.content.size));
-  return true;
+  const start = mapping.map(from, 1);
+  const end = Math.max(start, mapping.map(to, -1));
+  const tr = live.tr.replaceRange(start, end, clean);
+  const caret = clean.size
+    ? Selection.near(tr.doc.resolve(tr.mapping.map(end)), -1)
+    : Selection.near(tr.doc.resolve(tr.mapping.map(start)));
+  return suggestChange(view, controller, live, tr.setSelection(caret));
 }

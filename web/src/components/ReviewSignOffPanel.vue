@@ -41,7 +41,8 @@ const requestedTeams = computed(() => selectedTeams.value.filter((id) =>
   eligibleTeams.value.some((grant) => grant.teamId === id)));
 const eligible = computed(() => approvals.members.filter(member => member.role !== "view"));
 const candidates = computed(() => eligible.value.filter(member =>
-  member.displayName.toLowerCase().includes(filter.value.trim().toLowerCase()),
+  [member.displayName, localizeSystemName(member.displayName)].some((name) =>
+    name.toLowerCase().includes(filter.value.trim().toLowerCase())),
 ));
 const requested = computed(() => selected.value.filter(id => eligible.value.some(member => member.userId === id)));
 const isReviewer = computed(() => approvals.reviewers.some(reviewer => reviewer.reviewerId === auth.user?.id));

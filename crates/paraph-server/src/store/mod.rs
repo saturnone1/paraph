@@ -1459,7 +1459,14 @@ pub(crate) fn make_excerpt(content_md: &str) -> String {
             }
             collapsed.push_str(word);
             if collapsed.chars().count() >= EXCERPT_MAX_CHARS {
-                return collapsed.chars().take(EXCERPT_MAX_CHARS).collect();
+                let mut cut: String = collapsed.chars().take(EXCERPT_MAX_CHARS).collect();
+                // Half of a document link is only a broken address.
+                if let Some(link) = cut.rfind("[[") {
+                    if !cut[link..].contains("]]") {
+                        cut.truncate(link);
+                    }
+                }
+                return cut;
             }
         }
     }

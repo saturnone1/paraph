@@ -179,7 +179,14 @@ export function useEditorComments(
       return !code;
     });
     const viewportTop = Math.max(52, viewport?.top ?? 0);
-    const fitsAbove = !code && rect.top - 14 - 44 >= viewportTop;
+    // Above the first line are the title details, and under a heading that heading. The toolbar must not hide them.
+    const first = view.state.doc.resolve(from);
+    const block = first.depth ? view.nodeDOM(first.before(1)) : view.dom.firstElementChild;
+    const above = (block instanceof Element ? block.previousElementSibling : null)
+      ?? canvas.value?.closest(".reading-measure")?.querySelector(".doc-meta-row");
+    const hidesHeading = !!above?.matches("h1, h2, h3, h4, h5, h6, .doc-meta-row") &&
+      above.getBoundingClientRect().bottom > rect.top - 14 - 44;
+    const fitsAbove = !code && !hidesHeading && rect.top - 14 - 44 >= viewportTop;
     selection.value = {
       from, to, code,
       left: rect.left + rect.width / 2,

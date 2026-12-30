@@ -69,6 +69,8 @@ export interface WasmSuggestOpResult {
     parentId: string | null;
     createdNew: boolean;
     removedEmptySuggestion: boolean;
+    /** Position of the first inserted block in the edited block list. */
+    blockIndex: number | null;
 }
 export type WasmSuggestionKind =
     | "insert" | "delete" | "replace" | "format"
@@ -182,6 +184,7 @@ struct WasmSuggestOpResponse {
     parent_id: Option<String>,
     created_new: bool,
     removed_empty_suggestion: bool,
+    block_index: Option<usize>,
 }
 
 fn suggest_response(res: SuggestOpResult) -> Result<JsValue, JsValue> {
@@ -190,6 +193,7 @@ fn suggest_response(res: SuggestOpResult) -> Result<JsValue, JsValue> {
         parent_id: res.parent_id,
         created_new: res.created_new,
         removed_empty_suggestion: res.removed_empty_suggestion,
+        block_index: res.block_index,
     };
     let json = serde_json::to_string(&response).map_err(js_error)?;
     Ok(parse_json(&json))
@@ -533,6 +537,12 @@ impl LoroDoc {
         self.with_events(|doc| withdraw_own_suggestion(doc, sug_id, &actor))
             .map(|_| ())
             .map_err(js_error)
+    }
+
+    #[wasm_bindgen(js_name = ownSuggestionContainers, unchecked_return_type = "ContainerID[]")]
+    pub fn own_suggestion_containers(&self, actor_key: &str) -> Result<JsValue, JsValue> {
+        let ids = crate::suggest::own_suggestion_containers(&self.inner, actor_key);
+        json_response(ids.iter().map(ToString::to_string).collect::<Vec<_>>())
     }
 
     #[wasm_bindgen(js_name = projectMarkdownWithBadges, unchecked_return_type = "ProjectedMarkdown")]

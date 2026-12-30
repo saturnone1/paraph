@@ -41,7 +41,7 @@ import {
   closeSlashMenu, highlightSlashCommand, runSlashCommand, SlashCommands, type SlashCommand, type SlashMenu,
 } from "../editor/slash-commands";
 import { locale, t } from "../i18n";
-import { localizeMarkdownWarnings, localizeSystemName } from "../i18n/translate-server";
+import { localizeMarkdownWarnings, localizeSyncReason, localizeSystemName } from "../i18n/translate-server";
 import { insertTypedText } from "../editor/code-block";
 import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore, type PaletteAction } from "../stores/palette";
@@ -75,6 +75,7 @@ import EditorToolbar from "./EditorToolbar.vue";
 import OfflineRescueBanner from "./OfflineRescueBanner.vue";
 import ReviewBar from "./ReviewBar.vue";
 import DocumentBacklinks from "./DocumentBacklinks.vue";
+import { clipboardText } from "../editor/clipboard-text";
 import { WikiLinks, type WikiMenu } from "../editor/wiki-links";
 import { runSuggestTextEdit } from "../editor/extensions";
 import SlashCommandMenu from "./SlashCommandMenu.vue";
@@ -574,6 +575,8 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
         if (session.syncError?.code === "DEMO_BUSY") session.syncError = null;
         session.ephemeralKey = authMsg.ephemeralKey;
         session.actorKey = authMsg.actorKey;
+        // Direct edits made before losing edit access cannot be undone as suggestions.
+        if (session.role !== authMsg.role) suggestions.clearUndo();
         session.role = authMsg.role;
         session.snapshotEpoch = authMsg.snapshotEpoch;
         session.restoreEpoch = authMsg.restoreEpoch;
@@ -603,14 +606,15 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
             code: authMsg.errorCode,
             reason: authMsg.reason ?? "",
           };
-          suggestions.notify(authMsg.reason || t("editor.serverRejectedChange"));
+          suggestions.notify(localizeSyncReason(authMsg.reason));
         }
       },
       onDemoFull: () => {
         session.syncError = { code: "DEMO_BUSY", reason: t("editor.demoBusyReason") };
         syncEditorEditable();
       },
-      onWriteRejected: (reason) => suggestions.notify(reason),
+      onWriteRejected: (reason) => suggestions.notify(localizeSyncReason(reason)),
+      onSuggestRejected: (error) => suggestions.showError(error),
       onAccessRevoked: (reason) => {
         session.accessRevoked = true;
         session.accessRevokedReason = reason ?? "";
@@ -688,7 +692,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
       isSessionLocked() ? null : client.applyWasmSuggestTextEdit(containerId, start, end, text),
     applyFormatEdit: (containerId, start, end, mark, op, attrs, id) =>
       isSessionLocked() ? null : client.applyWasmSuggestFormatEdit(containerId, start, end, mark, op, attrs, id),
-    formatRejected: () => suggestions.notify(t("suggestions.formatNeedsText")),
+    rejected: (reason) => suggestions.notify(t(`suggestions.${reason}`)),
     applyBlockEdit: (operation) => {
       if (isSessionLocked() || !session.isHydrated || !session.actorKey || session.mode !== "suggesting") return null;
       try {
@@ -711,6 +715,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
       attributes: {
         "aria-label": t("editor.bodyAria"),
       },
+      clipboardTextSerializer: (slice) => clipboardText(slice.content),
     },
     extensions: [
       ...createParaphEditorExtensions(
@@ -903,7 +908,7 @@ function handleSuggestFormat(
   ) {
     return;
   }
-  if (!applySuggestFormatOnSelection(ed.view, activeSuggestController, markType)) activeSuggestController.formatRejected();
+  if (!applySuggestFormatOnSelection(ed.view, activeSuggestController, markType)) activeSuggestController.rejected("formatNeedsText");
   ed.commands.focus();
 }
 
@@ -1270,7 +1275,7 @@ function handleEditorKeydown(event: KeyboardEvent): void {
     if (selectSurface(!markdown.value, true)) event.preventDefault();
     return;
   }
-  if (!markdown.value && session.mode === "editing" &&
+  if (!markdown.value && session.mode !== "viewing" &&
       (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "z" &&
       !target?.closest('input, textarea, select, [role="textbox"]:not(.ProseMirror), dialog, [role="dialog"]') &&
       suggestions.toggleDecision(event.shiftKey)) {

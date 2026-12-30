@@ -1,4 +1,4 @@
-import { locale } from "./index";
+import { locale, t } from "./index";
 
 const KO_API_ERROR_BY_CODE: Readonly<Record<string, string>> = {
   APPROVAL_NOT_FOUND: "검토 요청을 찾을 수 없습니다.",
@@ -173,6 +173,26 @@ export function localizeSuggestionConflict(conflict: string | undefined): string
   return KO_CONFLICTS[conflict] ?? conflict;
 }
 
+const SUGGESTION_ERRORS: readonly [string, Parameters<typeof t>[0]][] = [
+  ["conflicts with changes to its source block", "suggestions.conflictApplyFailed"],
+  ["conflict: ", "suggestions.conflictApplyFailed"],
+  ["This block contains another suggestion", "suggestions.pendingBlock"],
+  ["pending structural suggestion", "suggestions.pendingBlock"],
+  ["covers several suggestions", "suggestions.severalSuggestions"],
+  ["cannot withdraw", "suggestions.withdrawBlocked"],
+  ["was not found", "suggestions.changed"],
+];
+
+/** Explains a failed change. The core's own messages are for logs, so none is shown as it is. */
+export function localizeSuggestionError(message: string): string {
+  return t(SUGGESTION_ERRORS.find(([part]) => message.includes(part))?.[1] ?? "suggestions.notPossible");
+}
+
+/** A reason from the server's sync protocol. These are English only, so Korean shows a general sentence. */
+export function localizeSyncReason(reason: string | null | undefined): string {
+  return reason && (locale.value !== "ko" || /[가-힣]/.test(reason)) ? reason : t("editor.serverRejectedChange");
+}
+
 const KO_BLOCK_EDIT_ERRORS: Readonly<Record<string, string>> = {
   "The block is no longer available.": "해당 블록을 더 이상 찾을 수 없습니다.",
   "This change would detach a comment or suggestion.":
@@ -250,8 +270,10 @@ function localizeFormatChanges(raw: string): string {
   return raw.split(", ").map((part) => {
     const linkMatch = /^Link (.+) → (.+)$/.exec(part);
     if (linkMatch) {
-      const formatDest = (dest: string) => (dest === "no link" ? "링크 없음" : dest);
-      return `링크 ${formatDest(linkMatch[1]!)} → ${formatDest(linkMatch[2]!)}`;
+      const [, from, to] = linkMatch;
+      if (from === "no link") return `링크 추가 (${to})`;
+      if (to === "no link") return `링크 삭제 (${from})`;
+      return `링크 변경 (${from} → ${to})`;
     }
     const markMatch = /^([a-z]+) (on|off) → (on|off)$/.exec(part);
     if (markMatch) {
@@ -524,6 +546,13 @@ const KO_SYSTEM_NAMES: Readonly<Record<string, string>> = {
 export function localizeSystemName(name: string): string {
   if (locale.value !== "ko") return name;
   return KO_SYSTEM_NAMES[name] ?? name;
+}
+
+/** The stored name of a built-in account whose name on the screen contains the typed text. */
+export function storedSystemName(typed: string): string | undefined {
+  const needle = typed.normalize("NFC").trim();
+  if (locale.value !== "ko" || !needle) return undefined;
+  return Object.keys(KO_SYSTEM_NAMES).find((name) => KO_SYSTEM_NAMES[name]!.includes(needle));
 }
 
 const KO_AUDIT_ACTIONS: Readonly<Record<string, string>> = {

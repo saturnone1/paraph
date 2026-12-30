@@ -20,6 +20,7 @@ import {
   type DocRecord,
 } from "../api/client";
 import { intlLocale, locale, t } from "../i18n";
+import { excerptText } from "../utils/doc-excerpt";
 import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { useOpeningStore } from "../stores/opening";
@@ -764,7 +765,7 @@ onBeforeUnmount(() => {
                     </span>
                   </div>
                   <p v-if="entry.doc.excerpt" class="calendar-doc-card-excerpt">
-                    {{ entry.doc.excerpt }}
+                    {{ excerptText(entry.doc.excerpt) }}
                   </p>
                   <div class="calendar-doc-card-foot">
                     <span class="calendar-doc-owner">

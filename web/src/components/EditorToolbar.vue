@@ -211,7 +211,7 @@ function handleInlineFormat(
 }
 
 function runUndo(): void {
-  if (isBlockMutationDisabled.value) {
+  if (isMutationDisabled.value) {
     return;
   }
   const view = props.editor?.view;
@@ -222,7 +222,7 @@ function runUndo(): void {
 }
 
 function runRedo(): void {
-  if (isBlockMutationDisabled.value) {
+  if (isMutationDisabled.value) {
     return;
   }
   const view = props.editor?.view;
@@ -318,7 +318,9 @@ function applyBlockStyle(type: WasmBlockConversion, level?: 1 | 2, toggle = fals
   if (!editor || isMutationDisabled.value) return;
   const attrs: WasmNodeAttrs = level ? { level } : {};
   if (session.mode === "suggesting") {
-    emit("suggestBlock", type, attrs);
+    // A pressed heading button turns the heading back into a paragraph, as in editing mode.
+    if (toggle && editor.isActive(type, attrs)) emit("suggestBlock", "paragraph", {});
+    else emit("suggestBlock", type, attrs);
     return;
   }
   const chain = editor.chain().focus();
@@ -370,7 +372,7 @@ function setBlockStyle(event: Event): void {
         class="tool-btn"
         :title="t('toolbar.undo', { shortcut: undoShortcut })"
         data-testid="btn-undo"
-        :disabled="isBlockMutationDisabled || (!session.canUndo && suggestions.checkpoint?.redo !== false)"
+        :disabled="isMutationDisabled || (!session.canUndo && suggestions.checkpoint?.redo !== false)"
         @mousedown.prevent
         @click="runUndo"
       >
@@ -381,7 +383,7 @@ function setBlockStyle(event: Event): void {
         class="tool-btn"
         :title="t('toolbar.redo', { shortcut: redoShortcut })"
         data-testid="btn-redo"
-        :disabled="isBlockMutationDisabled || (!session.canRedo && !suggestions.checkpoint?.redo)"
+        :disabled="isMutationDisabled || (!session.canRedo && !suggestions.checkpoint?.redo)"
         @mousedown.prevent
         @click="runRedo"
       >
@@ -409,7 +411,7 @@ function setBlockStyle(event: Event): void {
       <button
         v-for="mark in marks" :key="mark.name"
         type="button" class="tool-btn"
-        :class="{ 'is-active': editor?.isActive(mark.name) }"
+        :class="{ 'is-active': editor?.isActive(mark.name) }" :aria-pressed="editor?.isActive(mark.name) ?? false"
         :title="mark.title" :aria-label="mark.title"
         :data-testid="'btn-' + mark.name"
         :disabled="isInlineFormatDisabled"
@@ -431,6 +433,7 @@ function setBlockStyle(event: Event): void {
             type="button"
             class="tool-btn"
             :class="{ 'is-active': editor?.isActive('link') }"
+            :aria-pressed="editor?.isActive('link') ?? false"
             :title="t('toolbar.link')"
             :aria-label="t('toolbar.link')"
             :disabled="isInlineFormatDisabled || (!editor?.isActive('link') && (editor?.state.selection.empty ?? true))"
@@ -451,6 +454,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('codeBlock') ? 'is-active' : '']"
+        :aria-pressed="editor?.isActive('codeBlock') ?? false"
         :title="t('toolbar.codeBlock')"
         data-testid="btn-code-block"
         :disabled="isBlockMutationDisabled"
@@ -465,6 +469,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('heading', { level: 1 }) ? 'is-active' : '']"
+        :aria-pressed="editor?.isActive('heading', { level: 1 }) ?? false"
         :title="t('toolbar.heading1')"
         data-testid="btn-h1"
         :disabled="isMutationDisabled"
@@ -476,6 +481,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('heading', { level: 2 }) ? 'is-active' : '']"
+        :aria-pressed="editor?.isActive('heading', { level: 2 }) ?? false"
         :title="t('toolbar.heading2')"
         data-testid="btn-h2"
         :disabled="isMutationDisabled"
@@ -488,6 +494,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('bulletList') ? 'is-active' : '']"
+        :aria-pressed="editor?.isActive('bulletList') ?? false"
         :title="t('toolbar.bulletList')"
         data-testid="btn-bullet-list"
         :disabled="isMutationDisabled"
@@ -499,6 +506,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('orderedList') ? 'is-active' : '']"
+        :aria-pressed="editor?.isActive('orderedList') ?? false"
         :title="t('toolbar.orderedList')"
         data-testid="btn-ordered-list"
         :disabled="isMutationDisabled"
@@ -510,6 +518,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('taskList') ? 'is-active' : '']"
+        :aria-pressed="editor?.isActive('taskList') ?? false"
         :title="t('toolbar.taskList')"
         data-testid="btn-task-list"
         :disabled="isMutationDisabled"
@@ -580,6 +589,7 @@ function setBlockStyle(event: Event): void {
         <button
           type="button"
           :class="['seg-btn', session.mode === 'editing' ? 'active' : '']"
+          :aria-pressed="session.mode === 'editing'"
           :disabled="!session.canEditRole || isDocLocked"
           data-testid="mode-editing"
           @click="emit('selectMode', 'editing')"
@@ -590,6 +600,7 @@ function setBlockStyle(event: Event): void {
         <button
           type="button"
           :class="['seg-btn', session.mode === 'suggesting' ? 'active' : '']"
+          :aria-pressed="session.mode === 'suggesting'"
           :disabled="!session.canSuggestRole || isDocLocked"
           data-testid="mode-suggesting"
           @click="emit('selectMode', 'suggesting')"
@@ -600,6 +611,7 @@ function setBlockStyle(event: Event): void {
         <button
           type="button"
           :class="['seg-btn', session.mode === 'viewing' ? 'active' : '']"
+          :aria-pressed="session.mode === 'viewing'"
           :disabled="isDocLocked"
           data-testid="mode-viewing"
           @click="emit('selectMode', 'viewing')"
@@ -630,7 +642,8 @@ function setBlockStyle(event: Event): void {
           :title="mark.title" :aria-label="mark.title" @mousedown.prevent @click="handleInlineFormat(mark.name)"
         ><component :is="mark.icon" :size="14" /></button>
         <button type="button" class="tool-btn" :title="t('toolbar.link')" :aria-label="t('toolbar.link')"
-          :class="{ 'is-active': editor?.isActive('link') }" @mousedown.prevent @click="openLinkEditor(true, true)"
+          :class="{ 'is-active': editor?.isActive('link') }" :aria-pressed="editor?.isActive('link') ?? false"
+          @mousedown.prevent @click="openLinkEditor(true, true)"
         ><Link2 :size="15" /></button>
         <div class="tool-divider" />
       </template>

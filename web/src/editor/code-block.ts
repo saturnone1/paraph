@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { Fragment, type Node, type NodeType, Slice } from "prosemirror-model";
-import { type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import { AllSelection, type EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
 
 type Dispatch = ((tr: Transaction) => void) | undefined;
 
@@ -58,6 +59,69 @@ export function joinIntoCodeBlock(state: EditorState, tr: Transaction, dispatch:
     tr.setSelection(TextSelection.create(tr.doc, range.start + 1, range.start + 1 + code.content.size)).scrollIntoView();
   }
   return true;
+}
+
+export const CODE_INDENT = "    ";
+
+/** The selection within one code block, also when everything is selected and the block is all there is. */
+function codeRange({ selection }: EditorState) {
+  const { $from, $to } = selection instanceof AllSelection
+    ? TextSelection.between(selection.$from, selection.$to) : selection;
+  return $from.parent.type.spec.code && $from.sameParent($to) ? { $from, $to } : null;
+}
+
+/** The selected lines of the code block that holds the selection, with the size of the indent that each can lose. */
+export function codeLines(state: EditorState): { from: number; indent: number; length: number }[] {
+  const range = codeRange(state);
+  if (!range) return [];
+  const { $from, $to } = range;
+  const text = $from.parent.textContent;
+  const lines = [];
+  let start = text.lastIndexOf("\n", $from.parentOffset - 1) + 1;
+  if ($from.parentOffset === 0) start = 0;
+  do {
+    const indent = /^(?:\t| {1,4})?/.exec(text.slice(start))![0].length;
+    lines.push({ from: $from.start() + start, indent, length: text.length });
+    start = text.indexOf("\n", start) + 1;
+  } while (start > 0 && start < $to.parentOffset);
+  return lines;
+}
+
+/** Indents at the caret, or changes the indent of every selected line. */
+export function indentCode(state: EditorState, outdent: boolean): Transaction {
+  const { tr, selection } = state;
+  if (selection.empty && !outdent) return tr.insertText(CODE_INDENT);
+  for (const { from, indent } of codeLines(state).reverse()) {
+    if (outdent) tr.delete(from, from + indent);
+    else tr.insertText(CODE_INDENT, from);
+  }
+  return tr;
+}
+
+/** Tab indents code. Escape before Tab moves the focus out, so the keyboard is never trapped. */
+export function codeBlockTabPlugin(indent: (view: EditorView, outdent: boolean) => void): Plugin {
+  let leaving = false;
+  return new Plugin({
+    props: {
+      handleDOMEvents: {
+        keydown(view, event) {
+          if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return false;
+          const inCode = view.editable && !!codeRange(view.state);
+          const leave = leaving;
+          leaving = inCode && event.key === "Escape";
+          if (!inCode || event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || view.composing) return false;
+          if (leave) return true;
+          event.preventDefault();
+          indent(view, event.shiftKey);
+          return true;
+        },
+        mousedown() {
+          leaving = false;
+          return false;
+        },
+      },
+    },
+  });
 }
 
 /** Turns each line of the selected code block into a paragraph. */

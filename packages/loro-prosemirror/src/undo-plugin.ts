@@ -70,7 +70,7 @@ export const LoroUndoPlugin = (
     },
     view: (view: EditorView) => {
       const subscription = props.doc.subscribe((event) => {
-        if (isolated && event.by === "local" && event.origin === "loroSyncPlugin") {
+        if (isolated && event.by === "local" && (event.origin === "loroSyncPlugin" || event.origin === "suggestion:edit")) {
           undoManager.setMergeInterval(mergeInterval);
           isolated = false;
         }

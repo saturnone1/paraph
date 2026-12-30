@@ -676,6 +676,7 @@ fn demo_allowed(req: &Request) -> bool {
                 | "docs/{id}/audit-logs"
                 | "docs/{id}/export"
                 | "docs/{id}/backlinks"
+                | "doc-titles"
                 | "docs/{id}/teams"
                 | "teams"
                 | "teams/{id}"
@@ -1042,6 +1043,7 @@ async fn list_docs(
     };
 
     let mut page = state.store.list_docs(&query).await?;
+    folders::name_excerpt_links(state, ctx, &mut page.items).await?;
     if let Some(token) = &ctx.api_token {
         for doc in &mut page.items {
             doc.effective_role = doc.effective_role.map(|r| r.min(token.role_ceiling));

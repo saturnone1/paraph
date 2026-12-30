@@ -357,6 +357,7 @@ export const ko: Record<MessageKey, string> = {
   "slash.divider": "구분선",
 
   // Code / Diagram / Math / Wiki
+  "codeBlock.tabHint": "Tab 들여쓰기 · Esc 뒤 Tab 이동",
   "codeBlock.languageAria": "코드 언어",
   "codeBlock.plainText": "일반 텍스트",
   "codeBlock.source": "소스",
@@ -373,6 +374,7 @@ export const ko: Record<MessageKey, string> = {
   "codeBlock.mathTooLong": "수식이 15,000자를 초과했습니다.",
   "codeBlock.mathRenderError": "이 수식을 렌더링할 수 없습니다.",
   "codeBlock.mathLoaderError": "수식 렌더러를 불러올 수 없습니다.",
+  "wiki.linkedDocument": "문서 링크",
   "wiki.docUnavailable": "문서를 사용할 수 없습니다",
   "wiki.docTitle": "{title} ({slug})",
 
@@ -516,6 +518,13 @@ export const ko: Record<MessageKey, string> = {
   "suggestions.replyToSuggestion": "제안에 답글 달기",
   "suggestions.toAria": "에서 변경",
   "suggestions.conflictApplyFailed": "이 제안은 해당 블록의 최근 편집 내용과 충돌하여 적용할 수 없습니다.",
+  "suggestions.pendingBlock": "다른 제안이나 삭제 제안이 걸린 블록이라 바꿀 수 없습니다. 먼저 그 제안을 검토하거나 철회해 주세요.",
+  "suggestions.severalSuggestions": "선택한 범위에 제안이 여러 건 있습니다. 한 건씩 나누어 수정해 주세요.",
+  "suggestions.withdrawBlocked": "다른 사람이 이어서 수정한 제안은 철회할 수 없습니다. 문서 편집자에게 검토를 요청해 주세요.",
+  "suggestions.notPossible": "여기에는 이 변경을 제안할 수 없습니다. 다른 위치를 선택하거나 나누어 시도해 주세요.",
+  "suggestions.listLevel": "이 목록 항목의 단계는 더 바꿀 수 없습니다.",
+  "suggestions.nothingToUndo": "실행 취소할 내 제안 편집이 없습니다. 이미 검토됐거나 다른 사람이 수정한 제안은 실행 취소할 수 없습니다.",
+  "suggestions.nothingToRedo": "다시 실행할 제안 편집이 없습니다.",
   "suggestions.formatNeedsText": "서식을 제안할 텍스트를 선택해 주세요. 코드 블록에는 서식을 제안할 수 없습니다.",
   "suggestions.changed": "제안 내용이 변경되었습니다. 다시 확인해 주세요.",
   "suggestions.acceptedSingle": "제안을 수락했습니다",

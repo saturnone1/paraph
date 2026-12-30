@@ -2,7 +2,7 @@ import { Extension } from "@tiptap/core";
 import type { Node } from "prosemirror-model";
 import { Plugin, PluginKey, type EditorState } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
-import { listDocs, type DocRecord } from "../api/client";
+import { listDocTitles, listDocs, type DocRecord } from "../api/client";
 import { t } from "../i18n";
 
 const key = new PluginKey<{ links: WikiLink[] }>("paraphWikiLinks");
@@ -89,6 +89,17 @@ export const WikiLinks = Extension.create<Options>({
         if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, true));
       } catch (error) { if (!view.isDestroyed) options.error(error); }
     }
+    const asked = new Set<string>();
+    /** Someone without an account has no document list, so only the linked documents are looked up. */
+    async function loadTitles(view: EditorView, links: WikiLink[]) {
+      const slugs = [...new Set(links.map(link => link.slug))].filter(slug => !asked.has(slug)).slice(0, 50);
+      if (!slugs.length) return;
+      for (const slug of slugs) asked.add(slug);
+      try {
+        for (const item of await listDocTitles(slugs)) titles.set(item.slug, item.title);
+        if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, true));
+      } catch (error) { if (!view.isDestroyed) options.error(error); }
+    }
     let drawn: { links: WikiLink[]; editing: boolean; open: number; set: DecorationSet } | undefined;
     /** Shows the title in place of the slug. The document keeps the slug, which returns while the caret is in it. */
     function decorate(state: EditorState) {
@@ -99,12 +110,14 @@ export const WikiLinks = Extension.create<Options>({
       if (drawn?.links === links && drawn.editing === editing && drawn.open === open) return drawn.set;
       const marks: Decoration[] = [];
       links.forEach((link, index) => {
-        const title = titles.get(link.slug);
+        const known = titles.get(link.slug);
+        // A reader cannot use the address of a document they may not open.
+        const title = known ?? (editing && options.canList() ? undefined : t("wiki.linkedDocument"));
         const start = link.from + 2;
         const end = link.to - 2;
         const named = title !== undefined && link.whole && index !== open;
         if (named) {
-          const label = { "data-title": title, title: t("wiki.docTitle", { title, slug: link.slug }) };
+          const label = { "data-title": title, title: known === undefined ? t("wiki.docUnavailable") : t("wiki.docTitle", { title, slug: link.slug }) };
           marks.push(
             Decoration.inline(link.from, start, { nodeName: "span", class: "wiki-bracket" }),
             // ProseMirror puts the first of two decorations on the same text inside the second.
@@ -144,6 +157,7 @@ export const WikiLinks = Extension.create<Options>({
       if (signature !== previous) { index = 0; dismissed = ""; previous = signature; }
       menu = null;
       if (options.canList() && !requested && (active || key.getState(view.state)?.links.length)) void load(view);
+      if (!options.canList()) void loadTitles(view, key.getState(view.state)?.links ?? []);
       if (active && signature !== dismissed) {
         const needle = active.query.toLowerCase();
         const items = catalog.filter(i => (i.slug.toLowerCase().includes(needle) || i.title.toLowerCase().includes(needle))).slice(0, 6);

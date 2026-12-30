@@ -1763,3 +1763,292 @@ fn block_commands_use_indices_and_never_grant_suggesters_raw_moves() {
     assert_eq!(blocks(&peer).len(), 1);
     assert_eq!(markdown(&peer), "");
 }
+
+/// Applies one honest edit as the author, the server, and an undo and redo would see it.
+fn edit_as(
+    doc: &LoroDoc,
+    actor: &VerifiedActor,
+    edit: impl FnOnce(&LoroDoc) -> Result<SuggestOpResult, paraph_core::CoreError>,
+) -> SuggestOpResult {
+    let peer = doc.fork();
+    configure_loro_styles(&peer);
+    let mut undo = UndoManager::new(&peer);
+    let before = pm(&peer, ViewProjection::Full);
+    let result = edit(&peer).unwrap();
+    let after = pm(&peer, ViewProjection::Full);
+    let delta = validate_suggest_update(doc, &mut None, &result.update_bytes, actor, MAX_BYTES)
+        .unwrap_or_else(|error| panic!("honest update {} rejected: {error}", result.sug_id));
+    assert!(delta.touched_suggestion_ids.contains(&result.sug_id));
+
+    let server = peer.fork();
+    for (expected, undoing) in [(&before, true), (&after, false)] {
+        let version = peer.oplog_vv();
+        let changed = if undoing { undo.undo() } else { undo.redo() };
+        assert!(changed.unwrap());
+        assert_eq!(&pm(&peer, ViewProjection::Full), expected);
+        let update = peer.export(ExportMode::updates(&version)).unwrap();
+        validate_suggest_update(&server, &mut None, &update, actor, MAX_BYTES)
+            .unwrap_or_else(|error| panic!("undo of {} rejected: {error}", result.sug_id));
+        server.import(&update).unwrap();
+    }
+
+    doc.import(&result.update_bytes).unwrap();
+    validate_doc_schema(doc).unwrap();
+    result
+}
+
+fn accepted(doc: &LoroDoc) -> String {
+    let doc = doc.fork();
+    let outcome = accept_all_suggestions(&doc).unwrap();
+    assert!(outcome.skipped.is_empty(), "{:?}", outcome.skipped);
+    assert!(extract_open_suggestions(&doc).unwrap().is_empty());
+    markdown(&doc)
+}
+
+fn type_into(doc: &LoroDoc, index: usize, at: usize, value: &str, id: &str) {
+    let alice = actor("Alice");
+    edit_as(doc, &alice, |peer| {
+        let ctx = SuggestCoalesceContext::fresh(1);
+        build_suggest_text_edit(peer, &text(peer, index), at..at, value, &alice, id, &ctx)
+    });
+}
+
+fn split_at(doc: &LoroDoc, index: usize, at: usize, id: &str) -> SuggestOpResult {
+    let alice = actor("Alice");
+    edit_as(doc, &alice, |peer| {
+        build_suggest_split_paragraph(peer, &map_at(&blocks(peer), index).id(), at, &alice, id, 1)
+    })
+}
+
+#[test]
+fn repeated_splits_extend_one_proposal() {
+    let doc = document(&[paragraph("first"), paragraph("last")]);
+    let before = pm(&doc, ViewProjection::Full);
+    assert_eq!(split_at(&doc, 0, 5, "a").block_index, Some(1));
+    type_into(&doc, 2, 0, "second", "b");
+    let result = split_at(&doc, 2, 6, "c");
+    assert_eq!((result.sug_id.as_str(), result.block_index), ("a", Some(2)));
+    type_into(&doc, 3, 0, "third", "d");
+    split_at(&doc, 3, 2, "e");
+    let open = extract_open_suggestions(&doc).unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].kind, SuggestionKind::BlockSplit);
+    assert_eq!(markdown(&doc), "first\n\nlast");
+    assert_eq!(accepted(&doc), "first\n\nsecond\n\nth\n\nird\n\nlast");
+    reject_suggestion(&doc, "a").unwrap();
+    assert_eq!(pm(&doc, ViewProjection::Full), before);
+}
+
+#[test]
+fn splitting_absorbs_the_authors_inline_proposals() {
+    let alice = actor("Alice");
+    // The first line of an empty document.
+    let doc = document(&[json!({"type": "paragraph"})]);
+    type_into(&doc, 0, 0, "one", "a");
+    assert_eq!(split_at(&doc, 0, 3, "b").sug_id, "a");
+    type_into(&doc, 2, 0, "two", "c");
+    assert_eq!(accepted(&doc), "one\n\ntwo");
+    assert_eq!(extract_open_suggestions(&doc).unwrap().len(), 1);
+
+    // Bold, deleted, and inserted text in one paragraph.
+    let doc = document(&[paragraph("keep drop bold")]);
+    edit_as(&doc, &alice, |peer| {
+        let cid = text(peer, 0);
+        build_suggest_format_edit(
+            peer,
+            &cid,
+            10..14,
+            "bold",
+            None,
+            FormatOp::Add,
+            &alice,
+            "f",
+            1,
+        )
+    });
+    edit_as(&doc, &alice, |peer| {
+        let ctx = SuggestCoalesceContext::fresh(1);
+        build_suggest_text_edit(peer, &text(peer, 0), 5..10, "", &alice, "d", &ctx)
+    });
+    split_at(&doc, 0, 14, "s");
+    assert_eq!(markdown(&doc), "keep drop bold");
+    assert_eq!(accepted(&doc).trim_end(), "keep **bold**");
+    reject_all_suggestions(&doc).unwrap();
+    assert_eq!(markdown(&doc), "keep drop bold");
+
+    // Another author's text still blocks the change.
+    let doc = document(&[paragraph("shared")]);
+    let ctx = SuggestCoalesceContext::fresh(1);
+    let bob = actor("Bob");
+    build_suggest_text_edit(&doc, &text(&doc, 0), 0..0, "x", &bob, "bob", &ctx).unwrap();
+    assert!(
+        build_suggest_split_paragraph(&doc, &map_at(&blocks(&doc), 0).id(), 3, &alice, "s", 1)
+            .is_err()
+    );
+}
+
+#[test]
+fn joining_a_split_back_leaves_no_proposal() {
+    let alice = actor("Alice");
+    let doc = document(&[paragraph("onetwo"), paragraph("three")]);
+    let before = pm(&doc, ViewProjection::Full);
+    split_at(&doc, 0, 3, "a");
+    let join = |doc: &LoroDoc, index: usize, id: &str| {
+        edit_as(doc, &alice, |peer| {
+            build_suggest_join_blocks(peer, &map_at(&blocks(peer), index).id(), &alice, id, 1)
+        })
+    };
+    // The last part joins a committed paragraph. The first part does not change.
+    let extended = doc.fork();
+    join(&extended, 2, "b");
+    assert_eq!(markdown(&extended), "onetwo\n\nthree");
+    assert_eq!(accepted(&extended), "one\n\ntwothree");
+    reject_all_suggestions(&extended).unwrap();
+    assert_eq!(pm(&extended, ViewProjection::Full), before);
+
+    let result = join(&doc, 1, "b");
+    assert!(result.removed_empty_suggestion);
+    assert_eq!(result.block_index, Some(0));
+    assert_eq!(pm(&doc, ViewProjection::Full), before);
+}
+
+#[test]
+fn authors_restructure_their_own_open_insertion() {
+    let alice = actor("Alice");
+    let item = |text: &str| json!({"type": "listItem", "content": [paragraph(text)]});
+    let doc = document(&[paragraph("before")]);
+    edit_as(&doc, &alice, |peer| {
+        let list = json!({"type": "bulletList", "content": [item("a"), item("b")]});
+        build_suggest_insert_blocks(peer, &blocks(peer).id(), 1, &[list], &alice, "list", 1)
+    });
+    let items = |doc: &LoroDoc| child_list(&map_at(&blocks(doc), 1)).id();
+    let peer = doc.fork();
+    let result = edit_as(&doc, &alice, |peer| {
+        build_suggest_insert_blocks(peer, &items(peer), 2, &[item("c")], &alice, "x", 1)
+    });
+    assert_eq!(
+        (result.sug_id.as_str(), result.block_index),
+        ("list", Some(2))
+    );
+    let nested = json!({"type": "listItem", "content": [
+        paragraph("a"), {"type": "bulletList", "content": [item("b")]},
+    ]});
+    edit_as(&doc, &alice, |peer| {
+        paraph_core::build_suggest_replace_blocks(
+            peer,
+            &items(peer),
+            0..2,
+            &[nested],
+            false,
+            &alice,
+            "y",
+            1,
+        )
+    });
+    assert_eq!(accepted(&doc), "before\n\n- a\n  - b\n- c");
+    assert_eq!(markdown(&doc), "before");
+
+    // Only the author can, and only within the same proposal.
+    let bob = actor("Bob");
+    assert!(
+        build_suggest_insert_blocks(&peer, &items(&peer), 2, &[item("c")], &bob, "x", 1).is_err()
+    );
+    let forged = peer.fork();
+    build_suggest_insert_blocks(&forged, &items(&forged), 2, &[item("c")], &alice, "x", 1).unwrap();
+    let update = forged
+        .export(ExportMode::updates(&peer.oplog_vv()))
+        .unwrap();
+    assert!(validate_suggest_update(&peer, &mut None, &update, &bob, MAX_BYTES).is_err());
+    let unmarked = peer.fork();
+    child_list(&map_at(&blocks(&unmarked), 1))
+        .get(0)
+        .and_then(|item| item.into_container().ok())
+        .and_then(|item| item.into_map().ok())
+        .map(|item| child_list(&map_at(&child_list(&item), 0)))
+        .and_then(|children| children.get(0))
+        .and_then(|text| text.into_container().ok())
+        .and_then(|text| text.into_text().ok())
+        .expect("list item text")
+        .insert(0, "unmarked ")
+        .unwrap();
+    unmarked.commit();
+    let update = unmarked
+        .export(ExportMode::updates(&peer.oplog_vv()))
+        .unwrap();
+    assert!(validate_suggest_update(&peer, &mut None, &update, &alice, MAX_BYTES).is_err());
+}
+
+#[test]
+fn fuzz_editing_an_own_structural_proposal() {
+    let mut random = SplitMix64(0x51a7);
+    let alice = actor("Alice");
+    for case in 0..60 {
+        let doc = document(&[paragraph("Alpha"), paragraph("Bravo"), paragraph("Charlie")]);
+        let before = pm(&doc, ViewProjection::Full);
+        let mut expected: Vec<String> = ["Alpha", "Bravo", "Charlie"].map(str::to_owned).to_vec();
+        for step in 0..8 {
+            // Blocks not proposed for deletion are the ones an author can edit.
+            let list = blocks(&doc);
+            let live: Vec<usize> = (0..list.len())
+                .filter(|i| {
+                    let marker = attrs(&map_at(&list, *i)).get("suggestionBlock");
+                    let marker = marker.map(|value| value.get_deep_value().to_json_value());
+                    marker.is_none_or(|marker| {
+                        !matches!(marker["op"].as_str(), Some("delete" | "join" | "attr"))
+                    })
+                })
+                .collect();
+            assert_eq!(live.len(), expected.len(), "case {case} step {step}");
+            let at = random.pick(live.len());
+            let id = format!("s{step}");
+            let len = expected[at].len();
+            match random.pick(4) {
+                0 | 1 => {
+                    let offset = random.pick(len + 1);
+                    let node = map_at(&list, live[at]);
+                    let length = match child_list(&node).get(0) {
+                        Some(ValueOrContainer::Container(Container::Text(text))) => {
+                            text.len_unicode()
+                        }
+                        _ => 0,
+                    };
+                    assert_eq!(length, len);
+                    let peer = doc.fork();
+                    let split =
+                        build_suggest_split_paragraph(&peer, &node.id(), offset, &alice, &id, 1);
+                    if split.is_err() {
+                        continue; // The block sits between two proposals.
+                    }
+                    split_at(&doc, live[at], offset, &id);
+                    let right = expected[at].split_off(offset);
+                    expected.insert(at + 1, right);
+                }
+                2 if at + 1 < live.len() => {
+                    let left = map_at(&list, live[at]).id();
+                    if build_suggest_join_blocks(&doc.fork(), &left, &alice, &id, 1).is_err() {
+                        continue;
+                    }
+                    edit_as(&doc, &alice, |peer| {
+                        build_suggest_join_blocks(peer, &left, &alice, &id, 1)
+                    });
+                    let right = expected.remove(at + 1);
+                    expected[at].push_str(&right);
+                }
+                _ => {
+                    type_into(&doc, live[at], len, "x", &id);
+                    expected[at].push('x');
+                }
+            }
+            let shown = accepted(&doc);
+            let kept: Vec<&str> = expected.iter().map(String::as_str).collect();
+            let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(
+                words(&shown),
+                words(&kept.join(" ")),
+                "case {case} step {step}"
+            );
+        }
+        reject_all_suggestions(&doc).unwrap();
+        assert_eq!(pm(&doc, ViewProjection::Full), before, "case {case}");
+    }
+}

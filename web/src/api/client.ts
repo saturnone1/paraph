@@ -16,7 +16,7 @@ import type {
   LoroDocType,
 } from "loro-prosemirror";
 import { t } from "../i18n";
-import { localizeApiError } from "../i18n/translate-server";
+import { localizeApiError, storedSystemName } from "../i18n/translate-server";
 import { apiFetch, HTTPS_REQUIRED, isNativeMobile, openSocket, probeServer, resolveWsUrl, shareApiDownload } from "../mobile/native";
 import {
   clampModeForRole,
@@ -1218,10 +1218,13 @@ export async function unlockShareLink(
   );
 }
 
-export async function searchUsers(
-  q: string,
-  limit?: number,
-): Promise<UserRecord[]> {
+export async function searchUsers(q: string, limit?: number): Promise<UserRecord[]> {
+  const builtIn = storedSystemName(q);
+  const [found, named] = await Promise.all([findUsers(q, limit), builtIn ? findUsers(builtIn, limit) : []]);
+  return [...named, ...found.filter((user) => !named.some(({ id }) => id === user.id))].slice(0, limit);
+}
+
+function findUsers(q: string, limit?: number): Promise<UserRecord[]> {
   const search = new URLSearchParams();
   if (q.trim().length > 0) {
     search.set("q", q.trim());
@@ -1511,6 +1514,7 @@ export interface CollabClientCallbacks {
   onAccessRevoked?: (reason?: string) => void;
   onDemoFull?: () => void;
   onWriteRejected?: (reason: string) => void;
+  onSuggestRejected?: (error: unknown) => void;
   sourceDraft?: () => string | undefined;
   onDocumentChange?: () => void;
   onEpochConflict?: (conflict: EpochConflict) => void;
@@ -1957,7 +1961,7 @@ export class DocCollabClient {
         }),
       );
     } catch (err) {
-      console.warn("WASM suggestTextEdit rejected:", err);
+      this.options.callbacks.onSuggestRejected?.(err);
       return null;
     }
     if (result.removedEmptySuggestion) {
@@ -2001,7 +2005,7 @@ export class DocCollabClient {
         nowMs,
       );
     } catch (err) {
-      console.warn("WASM suggestFormatEdit rejected:", err);
+      this.options.callbacks.onSuggestRejected?.(err);
       return null;
     }
     this.activeSugId = null;
@@ -3389,7 +3393,17 @@ export function fetchAdminOverview(): Promise<AdminOverview> {
   return requestEnvelope(`${adminPath}/overview`, { method: "GET" }, parseAdminOverview);
 }
 
-export function listAdminUsers(params?: PageParams & { q?: string }): Promise<AdminUserPage> {
+export async function listAdminUsers(params?: PageParams & { q?: string }): Promise<AdminUserPage> {
+  const builtIn = storedSystemName(params?.q ?? "");
+  if (!builtIn) return findAdminUsers(params);
+  const [found, named] = await Promise.all([
+    findAdminUsers(params), findAdminUsers({ q: builtIn, limit: params?.limit ?? 25 }),
+  ]);
+  const extra = named.items.filter((user) => !found.items.some(({ id }) => id === user.id));
+  return { items: params?.offset ? found.items : [...extra, ...found.items], total: found.total + extra.length };
+}
+
+function findAdminUsers(params?: PageParams & { q?: string }): Promise<AdminUserPage> {
   return requestEnvelope(withQuery(`${adminPath}/users`, { ...params }), { method: "GET" }, (raw) => {
     const data = responseRecord(raw, "admin user page");
     return {
@@ -3688,6 +3702,18 @@ export function updateFolder(id: string, patch: Partial<Pick<Folder, "name" | "p
 export function deleteFolder(id: string) {
   return requestEnvelope(`/api/v1/folders/${encodeURIComponent(id)}`, { method: "DELETE" }, raw =>
     expectBoolean(responseRecord(raw, "folder deletion"), "deleted", "folder deletion"));
+}
+
+/** Titles of the linked documents that this person may open. The rest are left out. */
+export function listDocTitles(slugs: string[]) {
+  return requestEnvelope(withQuery("/api/v1/doc-titles", { slugs: slugs.join(",") }), {}, raw =>
+    parseList(responseRecord(raw, "document titles").items, "document titles", entry => {
+      const item = responseRecord(entry, "document title");
+      return {
+        slug: expectString(item, "slug", "document title"),
+        title: expectString(item, "title", "document title"),
+      };
+    }));
 }
 
 export function listBacklinks(docId: string) {

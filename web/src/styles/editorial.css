@@ -5096,6 +5096,11 @@ body,
   font: inherit;
 }
 .doc-codebar select:disabled { opacity: 0.72; cursor: default; }
+.code-tab-hint { visibility: hidden; margin-left: auto; white-space: nowrap; }
+.has-caret > .doc-codebar .code-tab-hint { visibility: visible; }
+@media (width < 768px), (pointer: coarse) {
+  .code-tab-hint { display: none; }
+}
 .doc-codeblock .preview-surface-hidden, .code-print-language, .print-document-title { display: none; }
 .mermaid-preview { padding: var(--sp-5); min-height: 42px; color: var(--ink-secondary); overflow: hidden; }
 .mermaid-preview svg { display: block; width: 100%; height: auto; margin-inline: auto; }
@@ -5208,7 +5213,7 @@ body,
 
   .editor-shell :is(.editor-header, .editor-toolbar, .outline-rail, .comment-rail, .margin-rail,
     .resolved-drawer, .mob-sheet, .signoff-banner, .review-strip, .rescue-banner, .raw-markdown, .selection-toolbar, .block-controls, .image-alt-form,
-    .comment-service-error, .slash-menu, .doc-codebar button, .doc-codebar select, .remote-cursor, .cursor-flag, .sheet-title,
+    .comment-service-error, .slash-menu, .doc-codebar button, .doc-codebar select, .code-tab-hint, .remote-cursor, .cursor-flag, .sheet-title,
     .doc-trashed-banner),
   :is(.editorial-dialog, .editorial-dialog-overlay, .modal-overlay, .signoff-panel, .history-dialog,
     .notification-inbox, .suggestion-toast, .import-overlay, .import-dialog, .export-menu, .palette-overlay, .palette-dialog) {
@@ -5897,4 +5902,6 @@ body,
 
 @media (max-width: 350px) {
   .calendar-day-count { display: none; } /* The dots still show days with documents. */
+  .calendar-day-dots { gap: 2px; padding-inline: 0; }
+  .calendar-dot { width: 5px; height: 5px; }
 }
