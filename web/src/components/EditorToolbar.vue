@@ -497,7 +497,7 @@ function setBlockStyle(event: Event): void {
   </div>
   <div
     v-if="selection && !linkOpen"
-    class="selection-toolbar" :class="{ 'comment-only': !showFormats }"
+    class="selection-toolbar" :class="{ 'comment-only': !showFormats, 'is-below': selection.below }"
     role="toolbar" :aria-label="t('toolbar.textSelection')"
     :style="{ left: selectionLeft + 'px', top: selection.top + 'px' }"
   >

@@ -185,7 +185,7 @@ function focusTrigger(event: Event) {
 </script>
 
 <template>
-  <DropdownMenuRoot>
+  <DropdownMenuRoot :modal="false">
     <DropdownMenuTrigger as-child>
       <button ref="trigger" type="button" class="btn btn-ghost btn-sm export-trigger" :aria-label="t('exportImport.triggerAria')">
         <ArrowDownUp :size="14" />

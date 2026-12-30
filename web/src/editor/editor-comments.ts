@@ -15,6 +15,7 @@ export interface EditorSelection {
   to: number;
   left: number;
   top: number;
+  below: boolean;
   code: boolean;
 }
 
@@ -177,10 +178,15 @@ export function useEditorComments(
       if (node.type.name === "codeBlock") code = true;
       return !code;
     });
+    const viewportTop = Math.max(52, viewport?.top ?? 0);
+    const fitsAbove = rect.top - 8 - 44 >= viewportTop;
     selection.value = {
       from, to, code,
       left: rect.left + rect.width / 2,
-      top: Math.max(52, viewport?.top ?? 0, rect.top - 8),
+      top: fitsAbove
+        ? rect.top - 8
+        : Math.min(window.innerHeight - 44, Math.max(viewportTop + 4, rect.bottom + 8)),
+      below: !fitsAbove,
     };
   }
 

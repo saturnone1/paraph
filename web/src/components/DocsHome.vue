@@ -536,7 +536,71 @@ function cancelRename(): void {
   renameDraft.value = "";
 }
 
+let renamePointerDown = false;
+let pendingRenameBlurDoc: DocRecord | null = null;
+let renameBlurTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearRenameBlurDeferral(): void {
+  pendingRenameBlurDoc = null;
+  if (renameBlurTimer !== null) {
+    clearTimeout(renameBlurTimer);
+    renameBlurTimer = null;
+  }
+}
+
+function onRenamePointerDown(): void {
+  renamePointerDown = true;
+}
+
+function onRenamePointerUp(): void {
+  renamePointerDown = false;
+  const doc = pendingRenameBlurDoc;
+  if (!doc) {
+    return;
+  }
+  if (renameBlurTimer !== null) {
+    clearTimeout(renameBlurTimer);
+  }
+  renameBlurTimer = setTimeout(() => {
+    renameBlurTimer = null;
+    if (pendingRenameBlurDoc === doc) {
+      pendingRenameBlurDoc = null;
+      void commitRename(doc);
+    }
+  }, 0);
+}
+
+watch(renamingDocId, (id, _prev, onCleanup) => {
+  if (!id) {
+    clearRenameBlurDeferral();
+    renamePointerDown = false;
+    return;
+  }
+  window.addEventListener("pointerdown", onRenamePointerDown, true);
+  window.addEventListener("pointerup", onRenamePointerUp, true);
+  window.addEventListener("pointercancel", onRenamePointerUp, true);
+  onCleanup(() => {
+    window.removeEventListener("pointerdown", onRenamePointerDown, true);
+    window.removeEventListener("pointerup", onRenamePointerUp, true);
+    window.removeEventListener("pointercancel", onRenamePointerUp, true);
+    clearRenameBlurDeferral();
+    renamePointerDown = false;
+  });
+});
+
+function handleRenameBlur(doc: DocRecord): void {
+  if (renameCancelled || renameSaving || renamingDocId.value !== doc.id) {
+    return;
+  }
+  if (renamePointerDown) {
+    pendingRenameBlurDoc = doc;
+    return;
+  }
+  void commitRename(doc);
+}
+
 async function commitRename(doc: DocRecord): Promise<void> {
+  clearRenameBlurDeferral();
   if (renameCancelled || renameSaving || renamingDocId.value !== doc.id) {
     return;
   }
@@ -732,6 +796,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearRenameBlurDeferral();
   isMounted = false;
   unregisterPalette();
   menuQuery.removeEventListener("change", updateActions);
@@ -959,7 +1024,7 @@ onBeforeUnmount(() => {
                         :aria-label="t('home.renameDoc')"
                         @keydown.enter.prevent="commitRename(row.doc)"
                         @keydown.escape.prevent="cancelRename"
-                        @blur="commitRename(row.doc)"
+                        @blur="handleRenameBlur(row.doc)"
                       />
                     </div>
                     <span v-else-if="row.doc.trashedAt" class="doc-row-title" :title="row.doc.title">{{ row.doc.title }}</span>

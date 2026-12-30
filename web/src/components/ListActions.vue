@@ -29,7 +29,7 @@ function afterClose(event: Event) {
 </script>
 
 <template>
-  <DropdownMenuRoot v-if="compact">
+  <DropdownMenuRoot v-if="compact" :modal="false">
     <DropdownMenuTrigger as-child>
       <button ref="trigger" type="button" class="row-action-btn list-more" :aria-label="label">
         <Ellipsis :size="18" />

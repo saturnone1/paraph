@@ -14,9 +14,61 @@ const titleInputRef = ref<HTMLInputElement | null>(null);
 let titleCancelled = false;
 let titleSaving = false;
 let isMounted = true;
+let pointerDown = false;
+let pendingBlurCommit = false;
+let blurCommitTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearBlurDeferral(): void {
+  pendingBlurCommit = false;
+  if (blurCommitTimer !== null) {
+    clearTimeout(blurCommitTimer);
+    blurCommitTimer = null;
+  }
+}
+
+function onPointerDown(): void {
+  pointerDown = true;
+}
+
+function onPointerUp(): void {
+  pointerDown = false;
+  if (!pendingBlurCommit) {
+    return;
+  }
+  if (blurCommitTimer !== null) {
+    clearTimeout(blurCommitTimer);
+  }
+  // Wait one macrotask so the click event on any adjacent button completes before the title shrinks.
+  blurCommitTimer = setTimeout(() => {
+    blurCommitTimer = null;
+    if (pendingBlurCommit) {
+      pendingBlurCommit = false;
+      void commitTitleEdit();
+    }
+  }, 0);
+}
+
+watch(isEditingTitle, (editing, _prev, onCleanup) => {
+  if (!editing) {
+    clearBlurDeferral();
+    pointerDown = false;
+    return;
+  }
+  window.addEventListener("pointerdown", onPointerDown, true);
+  window.addEventListener("pointerup", onPointerUp, true);
+  window.addEventListener("pointercancel", onPointerUp, true);
+  onCleanup(() => {
+    window.removeEventListener("pointerdown", onPointerDown, true);
+    window.removeEventListener("pointerup", onPointerUp, true);
+    window.removeEventListener("pointercancel", onPointerUp, true);
+    clearBlurDeferral();
+    pointerDown = false;
+  });
+});
 
 onBeforeUnmount(() => {
   isMounted = false;
+  clearBlurDeferral();
 });
 
 watch(
@@ -61,7 +113,19 @@ function cancelTitleEdit(): void {
   titleDraft.value = "";
 }
 
+function handleTitleBlur(): void {
+  if (titleCancelled || titleSaving || !isEditingTitle.value) {
+    return;
+  }
+  if (pointerDown) {
+    pendingBlurCommit = true;
+    return;
+  }
+  void commitTitleEdit();
+}
+
 async function commitTitleEdit(): Promise<void> {
+  clearBlurDeferral();
   if (titleCancelled || titleSaving || !isEditingTitle.value) {
     return;
   }
@@ -115,7 +179,7 @@ async function commitTitleEdit(): Promise<void> {
       :aria-label="t('editor.docTitleAria')"
       @keydown.enter.prevent="commitTitleEdit"
       @keydown.escape.prevent="cancelTitleEdit"
-      @blur="commitTitleEdit"
+      @blur="handleTitleBlur"
     />
     <button
       v-else-if="canRenameTitle"
