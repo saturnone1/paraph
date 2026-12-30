@@ -21,7 +21,7 @@ export const usePaletteStore = defineStore("palette", () => {
   const auth = useAuthStore();
   const session = useDocSessionStore();
   const canSearch = computed(() => auth.authenticated || auth.devOpenAccess);
-  const available = computed(() => route.name === "home" ? canSearch.value
+  const available = computed(() => (route.name === "home" || route.name === "calendar") ? canSearch.value
     : route.name === "document" && (canSearch.value || (session.isHydrated && !!session.docUuid)));
   const open = ref(false);
   const templatePicker = shallowRef<{ teamId?: string; trigger: HTMLElement | null }>();

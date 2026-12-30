@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight, FileText, Folder as FolderIcon, PanelLeftClose } from "lucide-vue-next";
+import { CalendarDays, ChevronRight, FileText, Folder as FolderIcon, PanelLeftClose } from "lucide-vue-next";
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { listDocs, listFolders, type DocRecord, type Folder } from "../api/client";
 import { openFolders } from "../editor/document-sidebar";
@@ -107,6 +107,10 @@ const rows = computed(() => {
     </header>
     <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
     <nav :aria-label="t('sidebar.navAria')">
+      <RouterLink :to="{ name: 'calendar' }" class="sidebar-calendar-link" data-testid="sidebar-calendar-link">
+        <CalendarDays :size="14" aria-hidden="true" />
+        <span>{{ t("common.calendar") }}</span>
+      </RouterLink>
       <ul>
         <li v-for="row in rows" :key="row.id" :style="{ '--depth': row.depth }">
           <button v-if="row.kind === 'folder'" type="button" :aria-expanded="openFolders.has(row.id)" :title="row.label"

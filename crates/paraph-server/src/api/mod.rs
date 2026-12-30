@@ -649,10 +649,12 @@ fn demo_allowed(req: &Request) -> bool {
     let Some(route) = req.extensions().get::<axum::extract::MatchedPath>() else {
         let path = req.uri().path();
         return matches!(method, "GET" | "HEAD")
-            && (matches!(path, "/" | "/login" | "/favicon.ico" | "/index.html")
-                || ["/assets/", "/fonts/", "/d/"]
-                    .iter()
-                    .any(|prefix| path.starts_with(prefix)));
+            && (matches!(
+                path,
+                "/" | "/calendar" | "/login" | "/favicon.ico" | "/index.html"
+            ) || ["/assets/", "/fonts/", "/d/"]
+                .iter()
+                .any(|prefix| path.starts_with(prefix)));
     };
     if route.as_str() == "/healthz" {
         return matches!(method, "GET" | "HEAD");

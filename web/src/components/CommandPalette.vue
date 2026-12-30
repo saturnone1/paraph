@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Bell, CheckCheck, FileText, KeyRound, Languages, LayoutTemplate, Moon, Plus, Search, Shield, Sun } from "lucide-vue-next";
+import { Bell, CalendarDays, CheckCheck, FileText, KeyRound, Languages, LayoutTemplate, Moon, Plus, Search, Shield, Sun } from "lucide-vue-next";
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -68,6 +68,10 @@ const groups = computed(() => {
     });
   }
   if (palette.canSearch) {
+    actions.push({
+      id: "calendar", label: t("palette.openCalendar"), icon: CalendarDays,
+      run: async () => { await router.push({ name: "calendar" }); },
+    });
     actions.push({
       id: "notifications", label: t("palette.openNotifications"), icon: Bell,
       run: () => inbox.setOpen(true),

@@ -1,0 +1,649 @@
+<script setup lang="ts">
+import {
+  ArrowLeft,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  FilePlus2,
+  FileText,
+  Moon,
+  RefreshCw,
+  Sun,
+} from "lucide-vue-next";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import {
+  ApiClientError,
+  createDoc,
+  importMarkdownRevision,
+  listDocs,
+  type DocRecord,
+} from "../api/client";
+import { intlLocale, locale, t } from "../i18n";
+import { useAuthStore } from "../stores/auth";
+import { usePaletteStore } from "../stores/palette";
+import { useDocSessionStore } from "../stores/session";
+import { useTeamsStore } from "../stores/teams";
+import {
+  buildJournalDraft,
+  buildMonthGrid,
+  groupDocsByDate,
+  localDateKeyFromDate,
+  parseDateKey,
+  shiftMonth,
+  type CalendarDateSource,
+  type CalendarDayCell,
+  type CalendarDocEntry,
+  type CalendarFallbackBasis,
+  type CalendarFilterMode,
+} from "../utils/calendar";
+import { formatRelativeTime, initialsFor, slotClass } from "../utils/presentation";
+import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
+import NotificationsBell from "./NotificationsBell.vue";
+
+const PAGE_SIZE = 100;
+const MAX_DOCS = 1000;
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const session = useDocSessionStore();
+const teams = useTeamsStore();
+const palette = usePaletteStore();
+
+const todayKey = localDateKeyFromDate(new Date());
+const initialParsed = (() => {
+  const raw = typeof route.query.date === "string" ? parseDateKey(route.query.date) : null;
+  if (raw) return raw;
+  return parseDateKey(todayKey)!;
+})();
+
+const viewYear = ref(initialParsed.year);
+const viewMonth = ref(initialParsed.month);
+const selectedDateKey = ref(
+  typeof route.query.date === "string" && parseDateKey(route.query.date)
+    ? route.query.date
+    : todayKey,
+);
+
+const filterMode = ref<CalendarFilterMode>("all");
+const fallbackBasis = ref<CalendarFallbackBasis>("created");
+const selectedSpace = ref<string>("all");
+
+const docs = ref<DocRecord[]>([]);
+const loading = ref(true);
+const creating = ref(false);
+const errorMessage = ref<string | null>(null);
+let isMounted = true;
+let loadSeq = 0;
+
+const weekdays = computed(() => [
+  { key: "sun", label: t("calendar.weekdaySun"), weekend: "sun" as const },
+  { key: "mon", label: t("calendar.weekdayMon"), weekend: null },
+  { key: "tue", label: t("calendar.weekdayTue"), weekend: null },
+  { key: "wed", label: t("calendar.weekdayWed"), weekend: null },
+  { key: "thu", label: t("calendar.weekdayThu"), weekend: null },
+  { key: "fri", label: t("calendar.weekdayFri"), weekend: null },
+  { key: "sat", label: t("calendar.weekdaySat"), weekend: "sat" as const },
+]);
+
+const monthHeading = computed(() => {
+  const date = new Date(viewYear.value, viewMonth.value, 1);
+  return new Intl.DateTimeFormat(intlLocale(), {
+    year: "numeric",
+    month: "long",
+  }).format(date);
+});
+
+const selectedDateHeading = computed(() => {
+  const parsed = parseDateKey(selectedDateKey.value);
+  if (!parsed) return selectedDateKey.value;
+  const date = new Date(parsed.year, parsed.month, parsed.day);
+  return new Intl.DateTimeFormat(intlLocale(), {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  }).format(date);
+});
+
+const activeTeamId = computed(() => {
+  if (selectedSpace.value === "all" || selectedSpace.value === "personal") return undefined;
+  return teams.mine.find((team) => team.id === selectedSpace.value)?.id;
+});
+
+const filteredDocs = computed(() => {
+  if (selectedSpace.value === "all") return docs.value;
+  if (selectedSpace.value === "personal") return docs.value.filter((doc) => doc.teamId === null);
+  return docs.value.filter((doc) => doc.teamId === selectedSpace.value);
+});
+
+const docsByDate = computed(() =>
+  groupDocsByDate(filteredDocs.value, {
+    fallback: fallbackBasis.value,
+    filter: filterMode.value,
+  }),
+);
+
+const monthCells = computed<CalendarDayCell[]>(() =>
+  buildMonthGrid(viewYear.value, viewMonth.value, todayKey),
+);
+
+const monthStats = computed(() => {
+  let docCount = 0;
+  let activeDays = 0;
+  for (const cell of monthCells.value) {
+    if (!cell.inCurrentMonth) continue;
+    const entries = docsByDate.value.get(cell.dateKey);
+    if (entries && entries.length > 0) {
+      activeDays += 1;
+      docCount += entries.length;
+    }
+  }
+  return { docs: docCount, days: activeDays };
+});
+
+const selectedEntries = computed<CalendarDocEntry[]>(
+  () => docsByDate.value.get(selectedDateKey.value) ?? [],
+);
+
+function entriesForCell(dateKey: string): CalendarDocEntry[] {
+  return docsByDate.value.get(dateKey) ?? [];
+}
+
+function sourceLabel(source: CalendarDateSource): string {
+  switch (source) {
+    case "title": return t("calendar.sourceTitle");
+    case "slug": return t("calendar.sourceSlug");
+    case "frontmatter": return t("calendar.sourceFrontmatter");
+    case "created": return t("calendar.sourceCreated");
+    case "updated": return t("calendar.sourceUpdated");
+  }
+}
+
+function dayAriaLabel(cell: CalendarDayCell): string {
+  const count = entriesForCell(cell.dateKey).length;
+  return count > 0
+    ? t("calendar.dayCountAria", { date: cell.dateKey, count })
+    : t("calendar.dayEmptyAria", { date: cell.dateKey });
+}
+
+function moveMonth(delta: number): void {
+  const next = shiftMonth(viewYear.value, viewMonth.value, delta);
+  viewYear.value = next.year;
+  viewMonth.value = next.month;
+}
+
+function goToToday(): void {
+  const parsed = parseDateKey(todayKey)!;
+  viewYear.value = parsed.year;
+  viewMonth.value = parsed.month;
+  selectedDateKey.value = todayKey;
+}
+
+function selectDay(cell: CalendarDayCell): void {
+  selectedDateKey.value = cell.dateKey;
+  if (!cell.inCurrentMonth) {
+    viewYear.value = cell.year;
+    viewMonth.value = cell.month;
+  }
+}
+
+function openDocument(slug: string): void {
+  void router.push({ name: "document", params: { slug } });
+}
+
+async function createJournalForSelectedDate(): Promise<void> {
+  if (creating.value) return;
+  creating.value = true;
+  errorMessage.value = null;
+  try {
+    const draft = buildJournalDraft(selectedDateKey.value, locale.value);
+    const created = await createDoc({
+      title: draft.title,
+      tags: draft.tags,
+      teamId: activeTeamId.value,
+    });
+    try {
+      await importMarkdownRevision(created.id, draft.markdown, "edit");
+    } catch {
+      // Even if initial template seeding fails, still open the newly created dated journal.
+    }
+    if (isMounted) {
+      await router.push({
+        name: "document",
+        params: { slug: created.slug },
+        state: { focusEditor: true },
+      });
+    }
+  } catch (err) {
+    if (isMounted) {
+      errorMessage.value =
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : t("calendar.createFailed");
+    }
+  } finally {
+    if (isMounted) creating.value = false;
+  }
+}
+
+async function loadAllDocs(): Promise<void> {
+  const seq = ++loadSeq;
+  loading.value = true;
+  errorMessage.value = null;
+  try {
+    const collected = new Map<string, DocRecord>();
+    for (let offset = 0; offset < MAX_DOCS; offset += PAGE_SIZE) {
+      const page = await listDocs({ status: "all", limit: PAGE_SIZE, offset });
+      if (!isMounted || seq !== loadSeq) return;
+      for (const item of page.items) {
+        if (item.trashedAt === null) collected.set(item.id, item);
+      }
+      if (offset + PAGE_SIZE >= page.total || page.items.length === 0) break;
+    }
+    if (!isMounted || seq !== loadSeq) return;
+    docs.value = [...collected.values()];
+  } catch (err) {
+    if (!isMounted || seq !== loadSeq) return;
+    if (err instanceof ApiClientError && err.status === 401) {
+      auth.invalidate();
+      await router.replace({ name: "login", query: { next: route.fullPath } });
+      return;
+    }
+    errorMessage.value =
+      err instanceof ApiClientError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : t("calendar.loadFailed");
+  } finally {
+    if (isMounted && seq === loadSeq) loading.value = false;
+  }
+}
+
+const unregisterPalette = palette.registerActions(() => [
+  {
+    id: "calendar-new-journal",
+    label: `${t("calendar.newJournal")} (${selectedDateKey.value})`,
+    icon: FilePlus2,
+    run: createJournalForSelectedDate,
+  },
+  {
+    id: "calendar-today",
+    label: t("calendar.today"),
+    icon: CalendarDays,
+    run: goToToday,
+  },
+]);
+
+watch(locale, () => {
+  document.title = t("calendar.pageTitle");
+});
+
+onMounted(() => {
+  document.title = t("calendar.pageTitle");
+  session.setTheme(session.theme);
+  void loadAllDocs();
+  if (auth.authenticated && teams.mine.length === 0) {
+    void teams.refresh().catch(() => undefined);
+  }
+});
+
+onBeforeUnmount(() => {
+  isMounted = false;
+  unregisterPalette();
+});
+</script>
+
+<template>
+  <div class="paraph-shell calendar-shell">
+    <header class="app-header home-header calendar-header">
+      <div class="header-left">
+        <RouterLink to="/" class="brand-lockup brand-link" aria-label="Paraph">
+          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
+          <span>Paraph</span>
+        </RouterLink>
+        <span class="crumb-sep">/</span>
+        <span class="home-crumb">{{ t("common.calendar") }}</span>
+      </div>
+
+      <div class="header-right">
+        <RouterLink to="/" class="btn btn-ghost" data-testid="calendar-back-docs">
+          <ArrowLeft :size="14" />
+          <span>{{ t("common.documents") }}</span>
+        </RouterLink>
+        <CommandPaletteTrigger />
+        <NotificationsBell v-if="auth.authenticated || auth.devOpenAccess" />
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          data-testid="toggle-theme"
+          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+          :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+          @click="session.toggleTheme()"
+        >
+          <Moon v-if="session.theme === 'light'" :size="14" />
+          <Sun v-else :size="14" />
+        </button>
+      </div>
+    </header>
+
+    <main class="home-wrap calendar-wrap">
+      <div class="calendar-container">
+        <div class="calendar-hero">
+          <div class="calendar-hero-title">
+            <h1 class="home-title">{{ t("calendar.heading") }}</h1>
+            <p class="calendar-subtitle">{{ t("calendar.matchingHint") }}</p>
+          </div>
+          <div class="calendar-hero-actions">
+            <button
+              type="button"
+              class="btn btn-ghost btn-icon"
+              :aria-label="t('common.refresh')"
+              :title="t('common.refresh')"
+              :disabled="loading"
+              @click="loadAllDocs"
+            >
+              <RefreshCw :size="14" />
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              data-testid="calendar-header-new-journal"
+              :disabled="creating"
+              @click="createJournalForSelectedDate"
+            >
+              <FilePlus2 :size="14" />
+              <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournal") }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="errorMessage" class="docs-error-banner" role="alert" data-testid="calendar-error">
+          <span>{{ errorMessage }}</span>
+          <button type="button" class="btn btn-sm" @click="loadAllDocs">{{ t("common.retry") }}</button>
+        </div>
+
+        <div class="calendar-toolbar">
+          <div class="calendar-nav-group">
+            <button
+              type="button"
+              class="btn btn-icon"
+              data-testid="calendar-prev-month"
+              :aria-label="t('calendar.prevMonth')"
+              :title="t('calendar.prevMonth')"
+              @click="moveMonth(-1)"
+            >
+              <ChevronLeft :size="15" />
+            </button>
+            <h2 class="calendar-month-label" data-testid="calendar-month-label">{{ monthHeading }}</h2>
+            <button
+              type="button"
+              class="btn btn-icon"
+              data-testid="calendar-next-month"
+              :aria-label="t('calendar.nextMonth')"
+              :title="t('calendar.nextMonth')"
+              @click="moveMonth(1)"
+            >
+              <ChevronRight :size="15" />
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              data-testid="calendar-today-btn"
+              @click="goToToday"
+            >
+              {{ t("calendar.today") }}
+            </button>
+            <span class="calendar-month-stats tabular">
+              {{ t("calendar.monthSummary", { docs: monthStats.docs, days: monthStats.days }) }}
+            </span>
+          </div>
+
+          <div class="calendar-filter-group">
+            <div class="seg-group" role="group" :aria-label="t('calendar.filterAria')">
+              <button
+                type="button"
+                class="seg-btn"
+                :class="{ active: filterMode === 'all' }"
+                :aria-pressed="filterMode === 'all'"
+                data-testid="calendar-filter-all"
+                @click="filterMode = 'all'"
+              >
+                {{ t("calendar.filterAll") }}
+              </button>
+              <button
+                type="button"
+                class="seg-btn"
+                :class="{ active: filterMode === 'journals' }"
+                :aria-pressed="filterMode === 'journals'"
+                data-testid="calendar-filter-journals"
+                @click="filterMode = 'journals'"
+              >
+                {{ t("calendar.filterJournals") }}
+              </button>
+            </div>
+
+            <select
+              v-if="filterMode === 'all'"
+              v-model="fallbackBasis"
+              class="calendar-select"
+              :aria-label="t('calendar.fallbackAria')"
+              data-testid="calendar-fallback-select"
+            >
+              <option value="created">{{ t("calendar.fallbackCreated") }}</option>
+              <option value="updated">{{ t("calendar.fallbackUpdated") }}</option>
+            </select>
+
+            <select
+              v-if="teams.mine.length > 0"
+              v-model="selectedSpace"
+              class="calendar-select"
+              :aria-label="t('calendar.spaceAria')"
+              data-testid="calendar-space-select"
+            >
+              <option value="all">{{ t("common.all") }}</option>
+              <option value="personal">{{ t("common.personal") }}</option>
+              <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ team.name }}</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="calendar-layout">
+          <section class="calendar-board" :aria-label="t('calendar.gridAria')" :aria-busy="loading">
+            <div class="calendar-weekdays" role="row">
+              <div
+                v-for="weekday in weekdays"
+                :key="weekday.key"
+                class="calendar-weekday"
+                :class="{ 'is-sun': weekday.weekend === 'sun', 'is-sat': weekday.weekend === 'sat' }"
+                role="columnheader"
+              >
+                {{ weekday.label }}
+              </div>
+            </div>
+
+            <div class="calendar-grid" role="grid" :aria-label="monthHeading">
+              <button
+                v-for="cell in monthCells"
+                :key="cell.dateKey"
+                type="button"
+                role="gridcell"
+                class="calendar-day"
+                :class="{
+                  'is-outside': !cell.inCurrentMonth,
+                  'is-today': cell.isToday,
+                  'is-selected': cell.dateKey === selectedDateKey,
+                  'is-sun': cell.weekday === 0,
+                  'is-sat': cell.weekday === 6,
+                  'has-docs': entriesForCell(cell.dateKey).length > 0,
+                }"
+                :data-date="cell.dateKey"
+                :data-testid="`calendar-day-${cell.dateKey}`"
+                :aria-label="dayAriaLabel(cell)"
+                :aria-pressed="cell.dateKey === selectedDateKey"
+                :aria-current="cell.isToday ? 'date' : undefined"
+                @click="selectDay(cell)"
+              >
+                <span class="calendar-day-head">
+                  <span class="calendar-day-num tabular">{{ cell.day }}</span>
+                  <span
+                    v-if="entriesForCell(cell.dateKey).length > 0"
+                    class="calendar-day-count tabular"
+                  >
+                    {{ entriesForCell(cell.dateKey).length }}
+                  </span>
+                </span>
+
+                <span
+                  v-if="entriesForCell(cell.dateKey).length > 0"
+                  class="calendar-day-dots"
+                  aria-hidden="true"
+                >
+                  <span
+                    v-for="entry in entriesForCell(cell.dateKey).slice(0, 4)"
+                    :key="entry.doc.id"
+                    class="calendar-dot"
+                    :class="entry.isExplicitJournal ? 'is-journal' : 'is-doc'"
+                  />
+                </span>
+
+                <span
+                  v-if="entriesForCell(cell.dateKey).length > 0"
+                  class="calendar-day-previews"
+                >
+                  <span
+                    v-for="entry in entriesForCell(cell.dateKey).slice(0, 2)"
+                    :key="entry.doc.id"
+                    class="calendar-day-preview"
+                    :class="{ 'is-journal': entry.isExplicitJournal }"
+                  >
+                    {{ entry.doc.title }}
+                  </span>
+                  <span
+                    v-if="entriesForCell(cell.dateKey).length > 2"
+                    class="calendar-day-more"
+                  >
+                    {{ t("calendar.moreDocs", { count: entriesForCell(cell.dateKey).length - 2 }) }}
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <footer class="calendar-legend">
+              <span class="calendar-legend-item">
+                <span class="calendar-dot is-journal" aria-hidden="true" />
+                {{ t("calendar.legendJournal") }}
+              </span>
+              <span class="calendar-legend-item">
+                <span class="calendar-dot is-doc" aria-hidden="true" />
+                {{ t("calendar.legendDoc") }}
+              </span>
+            </footer>
+          </section>
+
+          <aside
+            class="calendar-day-panel"
+            :aria-label="t('calendar.dayPanelAria')"
+            data-testid="calendar-day-panel"
+          >
+            <header class="calendar-day-panel-head">
+              <div>
+                <div class="calendar-selected-title-row">
+                  <h2 data-testid="calendar-selected-heading">{{ selectedDateHeading }}</h2>
+                  <span v-if="selectedDateKey === todayKey" class="badge badge-ok">
+                    {{ t("calendar.todayBadge") }}
+                  </span>
+                </div>
+                <div class="calendar-selected-meta tabular">
+                  <span>{{ selectedDateKey }}</span>
+                  <span v-if="selectedEntries.length > 0">
+                    · {{ t("calendar.selectedCount", { count: selectedEntries.length }) }}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                data-testid="calendar-new-journal-btn"
+                :disabled="creating"
+                @click="createJournalForSelectedDate"
+              >
+                <FilePlus2 :size="13" />
+                <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournal") }}</span>
+              </button>
+            </header>
+
+            <p v-if="loading && docs.length === 0" class="calendar-panel-status" role="status">
+              {{ t("common.loading") }}
+            </p>
+
+            <ul v-else-if="selectedEntries.length > 0" class="calendar-doc-list" data-testid="calendar-doc-list">
+              <li v-for="entry in selectedEntries" :key="entry.doc.id">
+                <button
+                  type="button"
+                  class="calendar-doc-card"
+                  data-testid="calendar-doc-item"
+                  :data-doc-slug="entry.doc.slug"
+                  @click="openDocument(entry.doc.slug)"
+                >
+                  <div class="calendar-doc-card-head">
+                    <span class="calendar-doc-card-title">
+                      <FileText :size="14" aria-hidden="true" />
+                      <span>{{ entry.doc.title }}</span>
+                    </span>
+                    <span
+                      class="calendar-source-badge"
+                      :class="{ 'is-journal': entry.isExplicitJournal }"
+                      data-testid="calendar-doc-source"
+                    >
+                      {{ sourceLabel(entry.source) }}
+                    </span>
+                  </div>
+                  <p v-if="entry.doc.excerpt" class="calendar-doc-card-excerpt">
+                    {{ entry.doc.excerpt }}
+                  </p>
+                  <div class="calendar-doc-card-foot">
+                    <span class="calendar-doc-owner">
+                      <span
+                        :class="['avatar', 'avatar-sm', slotClass(entry.doc.ownerColorIndex)]"
+                        aria-hidden="true"
+                      >
+                        {{ initialsFor(entry.doc.ownerName) }}
+                      </span>
+                      <span>{{ entry.doc.ownerName }}</span>
+                    </span>
+                    <span v-if="entry.doc.tags.length > 0" class="calendar-doc-tags">
+                      #{{ entry.doc.tags.slice(0, 3).join(" #") }}
+                    </span>
+                    <time class="calendar-doc-time tabular" :datetime="entry.doc.updatedAt">
+                      {{ formatRelativeTime(entry.doc.updatedAt) }}
+                    </time>
+                  </div>
+                </button>
+              </li>
+            </ul>
+
+            <div v-else class="calendar-empty-day" data-testid="calendar-empty-day">
+              <CalendarDays :size="24" aria-hidden="true" />
+              <p class="calendar-empty-title">{{ t("calendar.emptyDayTitle") }}</p>
+              <p class="calendar-empty-hint">{{ t("calendar.emptyDayHint") }}</p>
+              <button
+                type="button"
+                class="btn btn-primary"
+                data-testid="calendar-empty-new-journal-btn"
+                :disabled="creating"
+                @click="createJournalForSelectedDate"
+              >
+                <FilePlus2 :size="14" />
+                <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournalForDate") }}</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</template>

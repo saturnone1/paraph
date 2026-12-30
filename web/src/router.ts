@@ -23,6 +23,11 @@ export const router = createRouter({
       component: () => import("./components/DocsHome.vue"),
     },
     {
+      path: "/calendar",
+      name: "calendar",
+      component: () => import("./components/CalendarView.vue"),
+    },
+    {
       path: "/admin",
       name: "admin",
       component: () => import("./components/AdminConsoleView.vue"),
@@ -89,7 +94,7 @@ router.beforeEach(async (to) => {
   if (authStore.demo && (to.name === "admin" || to.name === "api-tokens")) return { name: "home" };
 
   if (
-    (to.name === "home" || to.name === "admin" || to.name === "api-tokens") &&
+    (to.name === "home" || to.name === "calendar" || to.name === "admin" || to.name === "api-tokens") &&
     !authStore.devOpenAccess &&
     !authStore.authenticated
   ) {
