@@ -39,6 +39,11 @@ pub fn is_safe_link_href(href: &str) -> bool {
     crate::is_safe_link_href(href)
 }
 
+#[wasm_bindgen(js_name = parseMarkdown, unchecked_return_type = "WasmPmNode[]")]
+pub fn parse_markdown(markdown: &str) -> Result<JsValue, JsValue> {
+    json_response(crate::parse_markdown_to_blocks(markdown).map_err(js_error)?)
+}
+
 #[wasm_bindgen(js_name = createInitializedSnapshot)]
 pub fn create_initialized_snapshot() -> Result<Vec<u8>, JsValue> {
     let doc = InnerDoc::new();

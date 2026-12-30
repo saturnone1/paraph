@@ -27,7 +27,7 @@ import {
 } from "lucide-vue-next";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import { type EditorInteractionMode, redo, undo } from "loro-prosemirror";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { WasmBlockConversion, WasmNodeAttrs } from "loro-prosemirror";
 import { t } from "../i18n";
 import { normalizeLinkHref } from "../utils/links";
@@ -71,51 +71,85 @@ const linkField = ref<HTMLInputElement>();
 const linkAddress = ref("");
 const linkError = ref(false);
 const editorTick = ref(0);
+const toolsArea = ref<HTMLElement>();
 const tools = ref<HTMLElement>();
 const hasOverflow = ref(false);
 const atEnd = ref(false);
-let toolsObserver: ResizeObserver | undefined;
+const SCROLL_BUTTON_WIDTH = 45;
 
-function updateOverflow() {
+function toolEdges(row: HTMLElement) {
+  const origin = row.getBoundingClientRect().left - row.scrollLeft;
+  return Array.from(row.children, (child) => {
+    const { left, right } = child.getBoundingClientRect();
+    return { child, left: left - origin, right: right - origin };
+  }).filter(edge => edge.right > edge.left);
+}
+
+/** Fits the row to whole tools from the given one, so that none is cut off at either end. */
+function layoutTools(from?: number) {
   const row = tools.value;
-  if (!row) {
-    hasOverflow.value = false;
-    atEnd.value = false;
+  const area = toolsArea.value;
+  if (!row || !area) return;
+  const edges = toolEdges(row);
+  const last = edges.at(-1);
+  if (!last || last.right <= area.clientWidth + 1) {
+    hasOverflow.value = atEnd.value = false;
+    row.style.width = "";
     return;
   }
-  hasOverflow.value = row.scrollWidth > row.clientWidth + 2;
-  atEnd.value = hasOverflow.value && row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
+  const room = area.clientWidth - SCROLL_BUTTON_WIDTH;
+  const lastVisible = (start: number) => {
+    let end = start;
+    while (edges[end + 1] && edges[end + 1]!.right - edges[start]!.left <= room) end += 1;
+    return end;
+  };
+  let start = from ?? edges.findIndex(edge => (edge.left + edge.right) / 2 >= row.scrollLeft);
+  start = Math.max(0, Math.min(edges.length - 1, start));
+  const focused = edges.findIndex(edge => edge.child.contains(document.activeElement));
+  if (from === undefined && focused >= 0) {
+    start = Math.min(start, focused);
+    while (lastVisible(start) < focused) start += 1;
+  }
+  // Fill the row at the end instead of leaving a gap.
+  while (start > 0 && last.right - edges[start - 1]!.left <= room) start -= 1;
+  const end = lastVisible(start);
+  hasOverflow.value = true;
+  atEnd.value = end === edges.length - 1;
+  row.style.width = `${edges[end]!.right - edges[start]!.left}px`;
+  row.scrollLeft = edges[start]!.left;
+}
+
+let settleTimer: ReturnType<typeof setTimeout> | undefined;
+function settleTools() {
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => layoutTools(), 120);
 }
 
 function scrollTools() {
   const row = tools.value;
   if (!row) return;
-  row.scrollLeft = atEnd.value ? 0 : row.scrollLeft + Math.max(120, row.clientWidth - 44);
-  requestAnimationFrame(updateOverflow);
+  const visibleEnd = row.scrollLeft + row.clientWidth;
+  layoutTools(atEnd.value ? 0 : toolEdges(row).findIndex(edge => edge.right > visibleEnd + 1));
 }
 
-watch(tools, (el, _prev, onCleanup) => {
-  if (!el) return;
-  updateOverflow();
-  if (typeof ResizeObserver !== "undefined") {
-    toolsObserver = new ResizeObserver(updateOverflow);
-    toolsObserver.observe(el);
-    onCleanup(() => {
-      toolsObserver?.disconnect();
-      toolsObserver = undefined;
-    });
-  }
-});
-
-onMounted(() => {
-  window.addEventListener("resize", updateOverflow);
-  void nextTick(updateOverflow);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener("resize", updateOverflow);
-  toolsObserver?.disconnect();
-});
+watch([toolsArea, tools], ([area, row], _prev, onCleanup) => {
+  if (!area || !row) return;
+  const resized = new ResizeObserver(() => layoutTools());
+  const observe = () => {
+    resized.disconnect();
+    resized.observe(area);
+    for (const child of row.children) resized.observe(child);
+  };
+  // The table menu comes and goes, and labels change with the language.
+  const changed = new MutationObserver(observe);
+  changed.observe(row, { childList: true });
+  observe();
+  onCleanup(() => {
+    clearTimeout(settleTimer);
+    resized.disconnect();
+    changed.disconnect();
+  });
+}, { flush: "post" });
 
 watch(
   () => props.editor,
@@ -320,7 +354,8 @@ function setBlockStyle(event: Event): void {
 
 <template>
   <div class="editor-toolbar" :class="{ 'source-toolbar': markdown }" role="toolbar" :aria-label="t('toolbar.formattingAria')">
-    <div v-if="!markdown" ref="tools" class="tool-group formatting-tools" :class="{ 'has-overflow': hasOverflow }" @scroll="updateOverflow">
+    <div v-if="!markdown" ref="toolsArea" class="tool-group formatting-tools" :class="{ 'has-overflow': hasOverflow }">
+    <div ref="tools" class="tool-group formatting-row" @scroll="settleTools">
       <button
         v-if="canAddComment"
         type="button"
@@ -509,6 +544,7 @@ function setBlockStyle(event: Event): void {
           </PopoverContent>
         </PopoverPortal>
       </PopoverRoot>
+    </div>
       <button
         class="tool-btn scroll-tools"
         type="button"

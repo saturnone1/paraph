@@ -283,6 +283,11 @@ export const ko: Record<MessageKey, string> = {
   "editor.imageInvalidUrl": "서버가 올바르지 않은 이미지 URL을 반환했습니다",
   "editor.imageInsertFailed": "업로드한 이미지를 삽입할 수 없습니다",
   "editor.imageSomeFailed": "일부 이미지를 추가할 수 없습니다",
+  "editor.imageAltHint": "이미지를 선택하면 대체 텍스트를 입력할 수 있습니다",
+  "editor.imageAlt": "이미지 대체 텍스트",
+  "editor.imageAltPlaceholder": "이미지 내용을 설명하세요",
+  "editor.imageAltHelp": "화면 낭독기가 읽는 설명입니다. 장식용 이미지는 비워 두세요.",
+  "editor.imageAltStatus": "이미지를 선택했습니다. Enter를 누르면 대체 텍스트를 편집합니다.",
   "editor.demoBusyReason": "현재 데모 접속자가 가득 찼습니다. 몇 분 후 다시 시도해 주세요.",
   "editor.serverRejectedChange": "서버가 변경 사항을 거부했습니다",
   "editor.renameFailed": "문서 이름을 변경할 수 없습니다",
@@ -369,6 +374,7 @@ export const ko: Record<MessageKey, string> = {
   "codeBlock.mathRenderError": "이 수식을 렌더링할 수 없습니다.",
   "codeBlock.mathLoaderError": "수식 렌더러를 불러올 수 없습니다.",
   "wiki.docUnavailable": "문서를 사용할 수 없습니다",
+  "wiki.docTitle": "{title} ({slug})",
 
   // Block Controls
   "block.gripTitle": "드래그하여 이동하거나 클릭하여 블록 작업 열기",
@@ -510,6 +516,7 @@ export const ko: Record<MessageKey, string> = {
   "suggestions.replyToSuggestion": "제안에 답글 달기",
   "suggestions.toAria": "에서 변경",
   "suggestions.conflictApplyFailed": "이 제안은 해당 블록의 최근 편집 내용과 충돌하여 적용할 수 없습니다.",
+  "suggestions.formatNeedsText": "서식을 제안할 텍스트를 선택해 주세요. 코드 블록에는 서식을 제안할 수 없습니다.",
   "suggestions.changed": "제안 내용이 변경되었습니다. 다시 확인해 주세요.",
   "suggestions.acceptedSingle": "제안을 수락했습니다",
   "suggestions.acceptedCount": "제안 {count}건을 수락했습니다",
@@ -746,7 +753,7 @@ export const ko: Record<MessageKey, string> = {
 
   // Notifications
   "notifications.title": "알림",
-  "notifications.triggerUnreadAria": "알림, 읽지 않음 {count}건",
+  "notifications.triggerUnreadAria": "알림, 읽지 않음: {count}",
   "notifications.markAllRead": "모두 읽음 표시",
   "notifications.filterAria": "알림 필터",
   "notifications.unread": "읽지 않음",

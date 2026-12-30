@@ -70,6 +70,7 @@ import { useDocumentSidebar } from "../editor/document-sidebar";
 import DocumentOutlineRail, { type OutlineHeading } from "./DocumentOutlineRail.vue";
 import EditorHeader from "./EditorHeader.vue";
 import BlockControls from "./BlockControls.vue";
+import ImageAltEditor from "./ImageAltEditor.vue";
 import EditorToolbar from "./EditorToolbar.vue";
 import OfflineRescueBanner from "./OfflineRescueBanner.vue";
 import ReviewBar from "./ReviewBar.vue";
@@ -254,6 +255,7 @@ const imageUpload = {
   docId: () => session.docUuid,
   canUpload: () => Boolean(!auth.demo && session.docUuid && !markdown.value && sourceMode.value === "edit"),
   onError: (error: unknown) => showOperationError(t("editor.couldNotInsertImage"), error),
+  onInserted: () => suggestions.notify(t("editor.imageAltHint")),
 };
 let collabClient: DocCollabClient | null = null;
 let pendingSocket: ReturnType<typeof openDocumentSocket> | undefined;
@@ -684,8 +686,9 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
     getMode: () => session.mode,
     applyTextEdit: (containerId, start, end, text) =>
       isSessionLocked() ? null : client.applyWasmSuggestTextEdit(containerId, start, end, text),
-    applyFormatEdit: (containerId, start, end, mark, op, attrs) =>
-      isSessionLocked() ? null : client.applyWasmSuggestFormatEdit(containerId, start, end, mark, op, attrs),
+    applyFormatEdit: (containerId, start, end, mark, op, attrs, id) =>
+      isSessionLocked() ? null : client.applyWasmSuggestFormatEdit(containerId, start, end, mark, op, attrs, id),
+    formatRejected: () => suggestions.notify(t("suggestions.formatNeedsText")),
     applyBlockEdit: (operation) => {
       if (isSessionLocked() || !session.isHydrated || !session.actorKey || session.mode !== "suggesting") return null;
       try {
@@ -900,7 +903,7 @@ function handleSuggestFormat(
   ) {
     return;
   }
-  applySuggestFormatOnSelection(ed.view, activeSuggestController, markType);
+  if (!applySuggestFormatOnSelection(ed.view, activeSuggestController, markType)) activeSuggestController.formatRejected();
   ed.commands.focus();
 }
 
@@ -1520,6 +1523,8 @@ onBeforeUnmount(() => {
               <EditorContent :editor="editorRef" :data-empty-hint="emptyHint" />
               <BlockControls v-if="collabClient && editorRef && editorCanvas && !markdown && sourceMode === 'edit' && !slashMenu && !wikiMenu"
                 :editor="editorRef" :canvas="editorCanvas" :presence="collabClient.ephemeralStore" />
+              <ImageAltEditor v-if="editorRef && editorCanvas" :key="session.docId" :editor="editorRef" :canvas="editorCanvas"
+                :enabled="!markdown && sourceMode === 'edit'" />
             </div>
             <DocumentBacklinks v-if="session.docUuid && !session.accessDenied && !session.accessRevoked && !session.docTrashed" :doc-id="session.docUuid" />
           </section>

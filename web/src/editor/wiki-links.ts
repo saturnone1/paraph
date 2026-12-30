@@ -1,11 +1,38 @@
 import { Extension } from "@tiptap/core";
+import type { Node } from "prosemirror-model";
 import { Plugin, PluginKey, type EditorState } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { listDocs, type DocRecord } from "../api/client";
 import { t } from "../i18n";
 
-const key = new PluginKey("paraphWikiLinks");
+const key = new PluginKey<{ links: WikiLink[] }>("paraphWikiLinks");
 type Candidate = Pick<DocRecord, "slug" | "title">;
+/** `whole` is false when a mark splits the slug, which would repeat the title for each part. */
+interface WikiLink { from: number; to: number; slug: string; whole: boolean }
+
+function findLinks(doc: Node): WikiLink[] {
+  const links: WikiLink[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return;
+    if (node.type.spec.code) return false;
+    // Preserve ProseMirror offsets across formatting and suggestion marks.
+    // Ineligible content interrupts a link without shifting later offsets.
+    let text = "";
+    node.forEach(child => {
+      text += child.text && !child.marks.some(m => ["link", "code"].includes(m.type.name))
+        ? child.text : "\0".repeat(child.nodeSize);
+    });
+    for (const match of text.matchAll(/\[\[([a-zA-Z0-9_-]{1,128})\]\]/g)) {
+      const start = node.childAfter(match.index + 2);
+      links.push({
+        from: pos + 1 + match.index, to: pos + 1 + match.index + match[0].length, slug: match[1]!,
+        whole: !!start.node && start.offset + start.node.nodeSize >= match.index + match[0].length - 2,
+      });
+    }
+    return false;
+  });
+  return links;
+}
 export interface WikiMenu {
   items: Candidate[];
   index: number;
@@ -38,7 +65,7 @@ export const WikiLinks = Extension.create<Options>({
   addProseMirrorPlugins() {
     const options = this.options;
     const catalog: Candidate[] = [];
-    const known = new Set<string>();
+    const titles = new Map<string, string>();
     let loaded = false;
     let requested = false;
     let index = 0;
@@ -54,13 +81,50 @@ export const WikiLinks = Extension.create<Options>({
           const page = await listDocs({ limit: 100, offset });
           if (view.isDestroyed) return;
           catalog.push(...page.items.map(({ slug, title }) => ({ slug, title })));
-          for (const item of page.items) known.add(item.slug);
+          for (const item of page.items) titles.set(item.slug, item.title);
           offset += page.items.length;
           if (!page.items.length || offset >= page.total) break;
         }
         loaded = true;
         if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(key, true));
       } catch (error) { if (!view.isDestroyed) options.error(error); }
+    }
+    let drawn: { links: WikiLink[]; editing: boolean; open: number; set: DecorationSet } | undefined;
+    /** Shows the title in place of the slug. The document keeps the slug, which returns while the caret is in it. */
+    function decorate(state: EditorState) {
+      const links = key.getState(state)?.links ?? [];
+      const editing = options.enabled();
+      const { from, to } = state.selection;
+      const open = editing ? links.findIndex(link => from > link.from && to < link.to) : -1;
+      if (drawn?.links === links && drawn.editing === editing && drawn.open === open) return drawn.set;
+      const marks: Decoration[] = [];
+      links.forEach((link, index) => {
+        const title = titles.get(link.slug);
+        const start = link.from + 2;
+        const end = link.to - 2;
+        const named = title !== undefined && link.whole && index !== open;
+        if (named) {
+          const label = { "data-title": title, title: t("wiki.docTitle", { title, slug: link.slug }) };
+          marks.push(
+            Decoration.inline(link.from, start, { nodeName: "span", class: "wiki-bracket" }),
+            // ProseMirror puts the first of two decorations on the same text inside the second.
+            Decoration.inline(start, end, { nodeName: "span", class: "wiki-slug" }),
+            Decoration.inline(start, end, editing
+              ? { nodeName: "a", href: "/d/" + link.slug, class: "wiki-link wiki-title", ...label }
+              : { nodeName: "span", class: "wiki-title", ...label }),
+            Decoration.inline(end, link.to, { nodeName: "span", class: "wiki-bracket" }),
+          );
+        } else if (editing) {
+          const broken = loaded && title === undefined;
+          marks.push(Decoration.inline(link.from, link.to, {
+            nodeName: "a", href: "/d/" + link.slug, class: "wiki-link" + (broken ? " broken" : ""),
+            title: broken ? t("wiki.docUnavailable") : title ? t("wiki.docTitle", { title, slug: link.slug }) : link.slug,
+          }));
+        }
+      });
+      const set = DecorationSet.create(state.doc, marks);
+      drawn = { links, editing, open, set };
+      return set;
     }
     function display(view: EditorView, next: WikiMenu | null) {
       menu = next;
@@ -79,7 +143,7 @@ export const WikiLinks = Extension.create<Options>({
       const signature = active ? active.from + ":" + active.query : "";
       if (signature !== previous) { index = 0; dismissed = ""; previous = signature; }
       menu = null;
-      if (options.canList() && !requested && (active || view.dom.querySelector(".wiki-link"))) void load(view);
+      if (options.canList() && !requested && (active || key.getState(view.state)?.links.length)) void load(view);
       if (active && signature !== dismissed) {
         const needle = active.query.toLowerCase();
         const items = catalog.filter(i => (i.slug.toLowerCase().includes(needle) || i.title.toLowerCase().includes(needle))).slice(0, 6);
@@ -105,35 +169,12 @@ export const WikiLinks = Extension.create<Options>({
     return [new Plugin({
       key,
       state: {
-        init: () => DecorationSet.empty,
-        apply(tr, old: DecorationSet) {
-          if (!tr.docChanged && !tr.getMeta(key)) return old;
-          const marks: Decoration[] = [];
-          tr.doc.descendants((node, pos) => {
-            if (!node.isTextblock) return;
-            if (node.type.spec.code) return false;
-            // Preserve ProseMirror offsets across formatting and suggestion marks.
-            // Ineligible content interrupts a link without shifting later offsets.
-            let text = "";
-            node.forEach(child => {
-              text += child.text && !child.marks.some(m => ["link", "code"].includes(m.type.name))
-                ? child.text : "\0".repeat(child.nodeSize);
-            });
-            for (const match of text.matchAll(/\[\[([a-zA-Z0-9_-]{1,128})\]\]/g)) {
-              const slug = match[1]!;
-              const broken = loaded && !known.has(slug);
-              marks.push(Decoration.inline(pos + 1 + match.index, pos + 1 + match.index + match[0].length, {
-                nodeName: "a", href: "/d/" + slug, class: "wiki-link" + (broken ? " broken" : ""),
-                title: broken ? t("wiki.docUnavailable") : slug,
-              }));
-            }
-            return false;
-          });
-          return DecorationSet.create(tr.doc, marks);
-        },
+        init: (_config, state) => ({ links: findLinks(state.doc) }),
+        // A new object after loading makes the titles appear.
+        apply: (tr, old) => tr.docChanged ? { links: findLinks(tr.doc) } : tr.getMeta(key) ? { links: [...old.links] } : old,
       },
       props: {
-        decorations: state => options.enabled() ? key.getState(state) : null,
+        decorations: decorate,
         handleClick(_view, _pos, event) {
           const link = event.target instanceof Element && event.target.closest("a.wiki-link");
           if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return false;

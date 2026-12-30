@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Schema } from "prosemirror-model";
-import { EditorState } from "prosemirror-state";
+import { EditorState, NodeSelection } from "prosemirror-state";
 import {
   absolutePositionToCursor, captureCommentAnchor, commentPluginKey, CommentHighlightPlugin,
   createNodeFromLoroObj, LoroDoc, LoroSyncPlugin, loroSyncPluginKey,
@@ -158,4 +158,55 @@ test("typing in a table whose rows share one empty cell changes only that cell",
   type(starts[2], "가");
   type(starts[2] + 1, "나다");
   type(starts[1], "x");
+});
+
+test("formatting several paragraphs under one id is one suggestion that rejects cleanly", () => {
+  const actor = JSON.stringify({ actor_key: "user:a", display_name: "A", role: "edit" });
+  const bold = schema.marks.bold.create();
+  function suggest() {
+    const state = editor([
+      schema.node("paragraph", null, [schema.text("one "), schema.text("bold", [bold])]), paragraph("two"), paragraph("three"),
+    ]);
+    const sync = loroSyncPluginKey.getState(state);
+    const before = sync.doc.exportPmJson(false);
+    for (const block of [0, 1]) {
+      const text = sync.doc.getMap("doc").get("children").get(block).get("children").get(0);
+      sync.doc.suggestFormatEdit(text.id, 0, text.length, "bold", undefined, "add", actor, "sug_multi", 1);
+    }
+    return { doc: sync.doc, before };
+  }
+  const rejected = suggest();
+  const open = rejected.doc.extractOpenSuggestions();
+  assert.deepEqual(open.map(s => [s.id, s.kind, s.blockCount]), [["sug_multi", "format", 2]]);
+  rejected.doc.rejectSuggestion("sug_multi");
+  assert.deepEqual(JSON.parse(rejected.doc.exportPmJson(false)), JSON.parse(rejected.before));
+
+  const accepted = suggest().doc;
+  accepted.acceptSuggestion("sug_multi");
+  assert.equal(accepted.extractOpenSuggestions().length, 0);
+  assert.deepEqual(JSON.parse(accepted.exportPmJson(false)).content.map(p => p.content.map(n => [n.text, !!n.marks?.length])),
+    [[["one bold", true]], [["two", true]], [["three", false]]]);
+});
+
+test("a remote edit keeps the selected inline node selected", async () => {
+  let state = editor([paragraph("first"), schema.node("paragraph", null, [schema.text("a"), schema.node("hardBreak")])]);
+  const sync = loroSyncPluginKey.getState(state);
+  const remote = new LoroDoc();
+  remote.import(sync.doc.exportSnapshot());
+  remote.getMap("doc").get("children").get(0).get("children").get(0).insert(0, "XY");
+  remote.commit();
+  const view = {
+    get state() { return state; }, isDestroyed: false,
+    dispatch(tr) { state = state.apply(tr); },
+  };
+  const plugin = state.plugins.find(p => p.spec.key === loroSyncPluginKey);
+  const mounted = plugin.spec.view(view);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const at = state.doc.content.size - 2;
+  state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, at)));
+  loroSyncPluginKey.getState(state).doc.import(remote.exportSnapshot());
+  assert.equal(state.doc.firstChild.textContent, "XYfirst");
+  assert(state.selection instanceof NodeSelection);
+  assert.equal(state.selection.from, at + 2);
+  mounted.destroy();
 });

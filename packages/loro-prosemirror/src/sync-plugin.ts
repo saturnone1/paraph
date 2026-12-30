@@ -1,6 +1,6 @@
 import { type Cursor, type LoroEventBatch, LoroList, LoroMap, LoroText, type ContainerID } from "./wasm";
 import { Fragment, Slice, type Node } from "prosemirror-model";
-import { type EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
+import { type EditorState, NodeSelection, Plugin, TextSelection, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import {
   convertPmSelectionToCursors,
@@ -241,6 +241,21 @@ function initSyncView(view: EditorView): (() => void) | undefined {
   };
 }
 
+/** Where a selected node, such as an image, is in the updated document. Cursors only address text. */
+function selectedNodePosition(before: EditorState, after: Node, mapping: LoroNodeMapping): number | null {
+  if (!(before.selection instanceof NodeSelection)) return null;
+  const { node } = before.selection;
+  const id = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(node);
+  const current = id && mapping.get(id);
+  if (!current) return null;
+  let found: number | null = null;
+  after.descendants((child, pos) => {
+    if (child === current) found = pos;
+    return found === null;
+  });
+  return found;
+}
+
 function updateNodeOnLoroEvent(view: EditorView, event: LoroEventBatch): void {
   if (view.isDestroyed) {
     return;
@@ -280,7 +295,10 @@ function updateNodeOnLoroEvent(view: EditorView, event: LoroEventBatch): void {
     view.state.doc.content.size,
     new Slice(Fragment.from(node.content), 0, 0),
   );
-  if (anchor != null) {
+  const selectedPos = selectedNodePosition(view.state, tr.doc, mapping);
+  if (selectedPos !== null) {
+    tr.setSelection(NodeSelection.create(tr.doc, selectedPos));
+  } else if (anchor != null) {
     const [anchorPos] = cursorToAbsolutePosition(anchor, state.doc, mapping);
     const [focusPos] = focus
       ? cursorToAbsolutePosition(focus, state.doc, mapping)

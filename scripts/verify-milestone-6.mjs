@@ -79,7 +79,7 @@ await verify("Milestone 6 verified with zero console/page errors", async (login)
       const layout = await owner.evaluate(`(() => {
         const tools = document.querySelector(".formatting-tools");
         const modes = document.querySelector(".surface-tools").getBoundingClientRect();
-        return { width: tools.clientWidth, overflow: tools.scrollWidth > tools.clientWidth,
+        return { width: tools.clientWidth, overflow: tools.classList.contains("has-overflow"),
           separate: tools.getBoundingClientRect().bottom <= modes.top,
           clear: document.querySelector(".mob-sheet").getBoundingClientRect().bottom <= tools.getBoundingClientRect().top };
       })()`);
@@ -87,7 +87,7 @@ await verify("Milestone 6 verified with zero console/page errors", async (login)
         `Phone toolbar must have its own unobstructed row: ${JSON.stringify(layout)}`);
       await screenshot(owner, "PARAPH_REVIEW_PREVIEW_DIR", "suggestions-mobile");
       await owner.clickSelector('.scroll-tools[aria-label="More formatting tools"]');
-      await waitFor(owner, "formatting tools scroll", 'document.querySelector(".formatting-tools").scrollLeft > 0');
+      await waitFor(owner, "formatting tools scroll", 'document.querySelector(".formatting-row").scrollLeft > 0');
       await owner.send("Emulation.clearDeviceMetricsOverride");
       await cards(owner, 2);
     }

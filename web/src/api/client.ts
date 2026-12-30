@@ -1977,6 +1977,7 @@ export class DocCollabClient {
     markType: WasmSuggestFormatMarkType,
     op: WasmSuggestFormatOp,
     markAttrs: Record<string, unknown> | null = null,
+    newSugId = `sug_${crypto.randomUUID().replace(/-/g, "")}`,
   ): WasmSuggestOpResult | null {
     if (this.destroyed || !this.hydrated) {
       return null;
@@ -1986,7 +1987,6 @@ export class DocCollabClient {
       return null;
     }
     const nowMs = Date.now();
-    const newSugId = `sug_${crypto.randomUUID().replace(/-/g, "")}`;
     let result: WasmSuggestOpResult;
     try {
       result = this.doc.suggestFormatEdit(

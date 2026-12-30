@@ -281,6 +281,11 @@ export const en = {
   "editor.imageInvalidUrl": "The server returned an invalid image URL",
   "editor.imageInsertFailed": "Could not insert the uploaded images",
   "editor.imageSomeFailed": "Could not add some images",
+  "editor.imageAltHint": "Select the image to add alt text",
+  "editor.imageAlt": "Image alt text",
+  "editor.imageAltPlaceholder": "Describe the image",
+  "editor.imageAltHelp": "Screen readers read this description. Leave it empty for a decorative image.",
+  "editor.imageAltStatus": "Image selected. Press Enter to edit its alt text.",
   "editor.demoBusyReason": "The demo is full right now. Try again in a few minutes.",
   "editor.serverRejectedChange": "The server rejected a change",
   "editor.renameFailed": "Failed to rename document",
@@ -367,6 +372,7 @@ export const en = {
   "codeBlock.mathRenderError": "Could not render this equation.",
   "codeBlock.mathLoaderError": "Could not load the math renderer.",
   "wiki.docUnavailable": "Document unavailable",
+  "wiki.docTitle": "{title} ({slug})",
 
   // Block Controls
   "block.gripTitle": "Drag to move or click for block actions",
@@ -508,6 +514,7 @@ export const en = {
   "suggestions.replyToSuggestion": "Reply to suggestion",
   "suggestions.toAria": "to",
   "suggestions.conflictApplyFailed": "This suggestion conflicts with recent edits to that block and could not be applied.",
+  "suggestions.formatNeedsText": "Select the text to format. Code blocks cannot take formatting suggestions.",
   "suggestions.changed": "Suggestion changed. Review it again.",
   "suggestions.acceptedSingle": "Accepted suggestion",
   "suggestions.acceptedCount": "Accepted {count} suggestions",

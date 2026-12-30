@@ -2,7 +2,7 @@
 import AuthorName from "./AuthorName.vue";
 import { AtSign, Bell, ChevronLeft, ChevronRight, MessageSquare, PenLine, ShieldCheck, UserRoundCheck } from "lucide-vue-next";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import type { NotificationItem, NotificationKind } from "../api/client";
 import { t } from "../i18n";
@@ -16,6 +16,8 @@ const auth = useAuthStore();
 const inbox = useNotificationsStore();
 const router = useRouter();
 const actionError = ref("");
+// The accessible name repeats the visible count, so voice control can match it.
+const unreadLabel = computed(() => inbox.unreadCount > 99 ? "99+" : String(inbox.unreadCount));
 const icons = {
   mention: AtSign,
   comment_reply: MessageSquare,
@@ -62,10 +64,10 @@ async function follow(item: NotificationItem) {
   <PopoverRoot :open="inbox.open" @update:open="inbox.setOpen">
     <PopoverTrigger as-child>
       <button type="button" class="btn btn-ghost btn-icon inbox-trigger"
-        :aria-label="inbox.unreadCount ? t('notifications.triggerUnreadAria', { count: inbox.unreadCount }) : t('notifications.title')">
+        :aria-label="inbox.unreadCount ? t('notifications.triggerUnreadAria', { count: unreadLabel }) : t('notifications.title')">
         <Bell :size="17" aria-hidden="true" />
         <span v-if="inbox.unreadCount" class="inbox-count" aria-hidden="true">
-          {{ inbox.unreadCount > 99 ? "99+" : inbox.unreadCount }}
+          {{ unreadLabel }}
         </span>
       </button>
     </PopoverTrigger>

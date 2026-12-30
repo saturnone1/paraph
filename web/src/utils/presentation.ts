@@ -1,6 +1,13 @@
 import { intlLocale, t } from "../i18n";
 
+/** Avatars have room for two Latin letters but only one Hangul, Han, or kana character. */
 export function initialsFor(name: string): string {
+  const initials = fullInitials(name);
+  const [first = ""] = initials;
+  return /[\p{sc=Hangul}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(initials) ? first : initials;
+}
+
+function fullInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) {
     return "?";

@@ -150,7 +150,8 @@ await verify("PASS: Milestone 14 folders, wiki-links and backlinks", async login
   await waitFor(page, "wiki-link committed", "!window.__PARAPH_TEST_HOOK__.hasUnsentEdits()");
   await page.navigate(base + "/d/" + source.slug);
   await page.waitForEditorLive();
-  assert(await page.evaluate(`document.querySelector('${link}')?.textContent === "[[style-guide]]"`), "Stored wiki-link changed");
+  await waitFor(page, "wiki-link shows the title", `document.querySelector('${link}')?.dataset.title === "Style guide"`);
+  assert(await page.evaluate('document.querySelector(".ProseMirror").textContent.includes("[[style-guide]]")'), "Stored wiki-link changed");
   await clickButton(page, ".surface-toggle", "Markdown");
   await page.waitForSelector(".cm-content .wiki-link");
   await clickButton(page, ".surface-toggle", "Rich");

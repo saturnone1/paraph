@@ -494,6 +494,8 @@ body,
   position: relative;
   flex-shrink: 0;
   user-select: none;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .presence-cluster .avatar + .avatar {
@@ -636,24 +638,34 @@ body,
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* The script sets the width to whole tools when they do not all fit. */
+.formatting-row {
+  position: relative;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.formatting-tools.has-overflow .scroll-tools {
-  display: inline-flex;
-  position: sticky;
-  right: 0;
-  border-left: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: var(--bg-page);
+.formatting-tools:not(.has-overflow) .formatting-row {
+  flex: 1 1 auto;
 }
 
-.formatting-tools::-webkit-scrollbar {
+.formatting-tools.has-overflow .scroll-tools {
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  margin-inline-start: auto;
+  border-left: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+
+.formatting-row::-webkit-scrollbar {
   display: none;
 }
 
-.formatting-tools > * {
+.formatting-row > * {
   flex-shrink: 0;
 }
 
@@ -994,10 +1006,13 @@ body,
   margin: 4px 0;
 }
 
+/* The box is drawn inside a 24px control. The margins keep the text where the smaller box had it. */
 .prose .ProseMirror .doc-tasklist li > label {
   display: inline-flex;
   align-items: center;
-  margin-top: 3px;
+  position: relative;
+  z-index: 1; /* Above the block grip, which reaches into the left edge. */
+  margin: -1.5px -4.5px;
   flex-shrink: 0;
   user-select: none;
 }
@@ -1005,23 +1020,34 @@ body,
 .doc-tasklist input[type="checkbox"] {
   appearance: none;
   display: grid;
-  place-content: center;
-  width: 15px;
-  height: 15px;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   margin: 0;
-  border: 1.5px solid var(--border-strong);
   border-radius: var(--r-xs);
-  background: var(--bg-surface);
+  background: transparent;
   cursor: pointer;
 }
 
-.doc-tasklist input[type="checkbox"]:checked {
+.doc-tasklist input[type="checkbox"]::before {
+  content: "";
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  background: var(--bg-surface);
+}
+
+.doc-tasklist input[type="checkbox"]:checked::before {
   background: var(--accent);
   border-color: var(--accent);
 }
 
 .doc-tasklist input[type="checkbox"]:checked::after {
   content: "";
+  grid-area: 1 / 1;
   width: 7px;
   height: 4px;
   border: solid var(--accent-fg);
@@ -1210,9 +1236,10 @@ body,
   animation: caretPulse 2.4s ease-in-out infinite;
 }
 
+/* Only the caret fades. Fading the whole cursor made the name label hard to read. */
 @keyframes caretPulse {
-  0%, 75%, 100% { opacity: 1; }
-  88% { opacity: 0.45; }
+  0%, 75%, 100% { border-left-color: var(--acur, var(--a1-cur)); }
+  88% { border-left-color: color-mix(in srgb, var(--acur, var(--a1-cur)) 45%, transparent); }
 }
 
 .cursor-flag {
@@ -2541,9 +2568,10 @@ body,
   border-radius: 3px;
 }
 
+.reading-measure.prose { position: relative; }
+
 @media (width >= 1024px) {
   .reading-col { padding-left: 40px; }
-  .reading-measure.prose { position: relative; }
 }
 
 @media (width < 1024px) {
@@ -3241,23 +3269,8 @@ body,
     justify-content: space-between;
   }
 
-  .scroll-tools {
-    display: inline-flex;
-    position: sticky;
-    right: 0;
-    border-left: 1px solid var(--border-subtle);
-    border-radius: 0;
-    background: var(--bg-subtle);
-  }
-
   .formatting-tools {
     width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .formatting-tools > * {
-    flex-shrink: 0;
   }
 
   .editor-toolbar .tool-btn,
@@ -3318,8 +3331,8 @@ body,
   .mob-sheet textarea,
   .auth-btn-full,
   .auth-input,
-  .toolbar-link-form .btn,
-  .toolbar-link-form .text-input {
+  :is(.toolbar-link-form, .image-alt-row) .btn,
+  :is(.toolbar-link-form, .image-alt-row) .text-input {
     min-height: 44px;
     min-width: 44px;
   }
@@ -3650,6 +3663,28 @@ body,
   max-width: 100%;
   height: auto;
 }
+
+.prose .ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.image-alt-form {
+  position: absolute;
+  z-index: 14;
+  width: min(360px, 100%);
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  font: 12px/1.45 var(--font-ui);
+}
+
+.image-alt-form label { font-weight: 600; }
+.image-alt-form p { margin: 4px 0 0; color: var(--ink-secondary); font-size: 11.5px; }
+.image-alt-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.image-alt-row .text-input { flex: 1; min-width: 0; }
 
 .palette-trigger kbd,
 .palette-search kbd {
@@ -5051,6 +5086,7 @@ body,
 
 .doc-codebar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
 .doc-codebar select {
+  min-height: 24px;
   max-width: 65%;
   padding: 2px 4px;
   border: 1px solid var(--border-subtle);
@@ -5171,7 +5207,7 @@ body,
   }
 
   .editor-shell :is(.editor-header, .editor-toolbar, .outline-rail, .comment-rail, .margin-rail,
-    .resolved-drawer, .mob-sheet, .signoff-banner, .review-strip, .rescue-banner, .raw-markdown, .selection-toolbar, .block-controls,
+    .resolved-drawer, .mob-sheet, .signoff-banner, .review-strip, .rescue-banner, .raw-markdown, .selection-toolbar, .block-controls, .image-alt-form,
     .comment-service-error, .slash-menu, .doc-codebar button, .doc-codebar select, .remote-cursor, .cursor-flag, .sheet-title,
     .doc-trashed-banner),
   :is(.editorial-dialog, .editorial-dialog-overlay, .modal-overlay, .signoff-panel, .history-dialog,
@@ -5218,6 +5254,10 @@ body,
 }
 
 .wiki-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.wiki-title { text-decoration: underline; text-underline-offset: 3px; }
+.wiki-title::before { content: attr(data-title); }
+.wiki-title .wiki-slug { display: none; }
+.wiki-bracket { color: var(--ink-tertiary); }
 .wiki-link.broken { color: var(--status-danger-fg); text-decoration-style: dashed; }
 .wiki-menu { width: min(280px, calc(100vw - 16px)); }
 .wiki-menu button { display: grid; width: 100%; text-align: left; gap: 0; padding: 4px 8px; height: 42px; }

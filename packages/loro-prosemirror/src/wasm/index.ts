@@ -12,6 +12,7 @@ export {
   default as initParaphCore,
   paraphCoreVersion,
   isSafeLinkHref,
+  parseMarkdown,
   BlockProtection,
   createInitializedSnapshot,
   diffProsemirrorVersions,

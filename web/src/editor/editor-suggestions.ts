@@ -19,8 +19,10 @@ export interface SuggestModeController {
   ) => WasmSuggestOpResult | null;
   applyFormatEdit: (
     containerId: ContainerID, start: number, end: number, mark: WasmSuggestFormatMarkType,
-    op: WasmSuggestFormatOp, attrs?: Record<string, unknown> | null,
+    op: WasmSuggestFormatOp, attrs?: Record<string, unknown> | null, id?: string,
   ) => WasmSuggestOpResult | null;
+  /** Tells the user that the selection has no text that can take a format. */
+  formatRejected: () => void;
   applyBlockEdit: (operation: (actor: string, id: string, now: number) => WasmSuggestOpResult) => WasmSuggestOpResult | null;
 }
 

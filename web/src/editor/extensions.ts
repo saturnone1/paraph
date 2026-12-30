@@ -44,7 +44,7 @@ import {
 } from "loro-prosemirror";
 import { Fragment, Slice } from "prosemirror-model";
 import { keymap } from "prosemirror-keymap";
-import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import { Plugin, PluginKey, Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type {
   WasmSuggestFormatMarkType,
@@ -52,10 +52,11 @@ import type {
 } from "../wasm/bridge";
 
 import {
-  renderSuggestionBlock, suggestJoin, suggestRangeEdit, suggestSplit,
+  renderSuggestionBlock, suggestionId, suggestJoin, suggestRangeEdit, suggestSplit,
   type SuggestModeController,
 } from "./editor-suggestions";
 
+import { insertPastedSlice, isPlainPaste, markdownPasteSlice, pasteRange } from "./markdown-paste";
 import { h, render } from "vue";
 import AuthorName from "../components/AuthorName.vue";
 import { t } from "../i18n";
@@ -133,55 +134,53 @@ export function applySuggestFormatOnSelection(
   markType: WasmSuggestFormatMarkType,
   markAttrs: Record<string, unknown> | null = null,
 ): boolean {
-  const { from, to, empty } = view.state.selection;
-  if (empty) {
-    return false;
-  }
-  const $from = view.state.doc.resolve(from);
-  if ($from.parent.type.name === "codeBlock") {
-    return false;
-  }
+  const { from, to } = view.state.selection;
+  const { doc, schema } = view.state;
   const loroState = loroSyncPluginKey.getState(view.state);
   if (!loroState) {
     return false;
   }
-  const resolved = resolvePmRangeToLoroText(
-    loroState.doc,
-    loroState.mapping,
-    view.state.doc,
-    from,
-    to,
-  );
-  if (!resolved) {
+  const schemaMark = schema.marks[markType];
+  let hasExistingMark = Boolean(schemaMark);
+  // Each paragraph, and each side of an inline image or break, is a separate Loro text.
+  const runs: { from: number; to: number }[] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.spec.code) return false;
+    if (!node.isText) return true;
+    const run = { from: Math.max(from, pos), to: Math.min(to, pos + node.nodeSize) };
+    if (run.from >= run.to) return false;
+    if (schemaMark && !schemaMark.isInSet(node.marks)) hasExistingMark = false;
+    const last = runs.at(-1);
+    if (last?.to === run.from) last.to = run.to;
+    else runs.push(run);
     return false;
-  }
-
-  const schemaMark = view.state.schema.marks[markType];
-  const hasExistingMark = schemaMark
-    ? view.state.doc.rangeHasMark(from, to, schemaMark)
-    : false;
+  });
+  // Formatting moves no text, so every range stays valid while the others are applied.
+  const ranges = runs.map((run) =>
+    resolvePmRangeToLoroText(loroState.doc, loroState.mapping, doc, run.from, run.to));
   // Replacing a link proposes the new destination, even over a linked range.
   const op: WasmSuggestFormatOp = markType === "link"
     ? (markAttrs ? "add" : "remove")
     : (hasExistingMark ? "remove" : "add");
 
-  const result = controller.applyFormatEdit(
-    resolved.containerId,
-    resolved.startUtf16,
-    resolved.endUtf16,
-    markType,
-    op,
-    markAttrs,
-  );
-  if (!result) {
-    return false;
+  // One id makes the ranges a single suggestion, accepted or rejected together.
+  const id = suggestionId();
+  let applied = false;
+  for (const range of ranges) {
+    if (range && controller.applyFormatEdit(
+      range.containerId, range.startUtf16, range.endUtf16, markType, op, markAttrs, id,
+    )) applied = true;
   }
+  if (applied) safeSetSelection(view, from, to);
+  return applied;
+}
 
-  safeSetSelection(
-    view,
-    resolved.textStartPmPos + resolved.startUtf16,
-    resolved.textStartPmPos + resolved.endUtf16,
-  );
+function suggestFormatShortcut(
+  view: EditorView,
+  controller: SuggestModeController,
+  markType: WasmSuggestFormatMarkType,
+): boolean {
+  if (!applySuggestFormatOnSelection(view, controller, markType)) controller.formatRejected();
   return true;
 }
 
@@ -438,19 +437,19 @@ export function SuggestingModePlugin(
           }
           if (lower === "b" && !event.shiftKey) {
             event.preventDefault();
-            return applySuggestFormatOnSelection(view, controller, "bold");
+            return suggestFormatShortcut(view, controller, "bold");
           }
           if (lower === "i" && !event.shiftKey) {
             event.preventDefault();
-            return applySuggestFormatOnSelection(view, controller, "italic");
+            return suggestFormatShortcut(view, controller, "italic");
           }
           if (lower === "e" && !event.shiftKey) {
             event.preventDefault();
-            return applySuggestFormatOnSelection(view, controller, "code");
+            return suggestFormatShortcut(view, controller, "code");
           }
           if ((lower === "s" || lower === "x") && event.shiftKey) {
             event.preventDefault();
-            return applySuggestFormatOnSelection(view, controller, "strike");
+            return suggestFormatShortcut(view, controller, "strike");
           }
           return false;
         }
@@ -509,6 +508,11 @@ export function SuggestingModePlugin(
         event.preventDefault();
         const plain = event.clipboardData?.getData("text/plain") ?? "";
         const { from, to } = view.state.selection;
+        const markdown = markdownPasteSlice(view, event);
+        if (markdown) {
+          const range = pasteRange(view, markdown);
+          return suggestRangeEdit(view, controller, range.from, range.to, range.slice);
+        }
         if (slice.content.childCount > 1 || /[\r\n]/.test(plain)) {
           return suggestRangeEdit(view, controller, from, to, slice);
         }
@@ -742,6 +746,30 @@ function leaveTable(view: EditorView, down: boolean, controller?: SuggestModeCon
   return true;
 }
 
+/** Browsers can stop short of a table that ends the document, so move to its last cell directly. */
+function moveToEnd(view: EditorView, extend: boolean): boolean {
+  const { doc, selection, tr } = view.state;
+  const end = Selection.findFrom(doc.resolve(doc.content.size), -1, true);
+  if (!end || end.$head.after(1) !== doc.content.size) return false;
+  view.dispatch(tr.setSelection(extend ? TextSelection.between(selection.$anchor, end.$head) : end).scrollIntoView());
+  return true;
+}
+
+function markdownPastePlugin(): Plugin {
+  return new Plugin({
+    props: {
+      handlePaste(view, event, slice) {
+        if (!view.editable) return false;
+        // Ctrl+Shift+V keeps the source, so the paste rules must not see it either.
+        const pasted = isPlainPaste(view) && !event.clipboardData?.files.length ? slice : markdownPasteSlice(view, event);
+        if (!pasted?.size) return false;
+        insertPastedSlice(view, pasted);
+        return true;
+      },
+    },
+  });
+}
+
 const createCursor: CursorPluginOptions["createCursor"] = (peerKey, { user }, view, focusPos) => {
   const cursor = document.createElement("span");
   cursor.className = `remote-cursor ${slotClass(user.colorIndex)}`;
@@ -782,6 +810,7 @@ export function createLoroCollabExtension(
         plugins.push(SuggestingModePlugin(suggestController));
       }
       plugins.push(
+        markdownPastePlugin(),
         LoroSyncPlugin({ doc }),
         CommentHighlightPlugin(),
         LoroUndoPlugin({ doc, mergeInterval: 500 }),
@@ -789,6 +818,8 @@ export function createLoroCollabExtension(
         keymap({
           ArrowDown: (_state, _dispatch, view) => !!view && leaveTable(view, true, suggestController),
           ArrowRight: (_state, _dispatch, view) => !!view && leaveTable(view, false, suggestController),
+          "Mod-End": (_state, _dispatch, view) => !!view && moveToEnd(view, false),
+          "Shift-Mod-End": (_state, _dispatch, view) => !!view && moveToEnd(view, true),
           "Mod-z": undo,
           "Mod-y": redo,
           "Mod-Shift-z": redo,

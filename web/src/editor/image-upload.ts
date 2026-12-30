@@ -14,6 +14,7 @@ export interface ImageUploadOptions {
   docId: () => string;
   canUpload: () => boolean;
   onError: (error: unknown) => void;
+  onInserted: () => void;
 }
 
 async function insertUploadedImages(
@@ -43,7 +44,7 @@ async function insertUploadedImages(
     if (nodes.length && !editor.isDestroyed && editor.isEditable && options.canUpload() &&
       !editor.commands.insertContentAt(position, nodes, { updateSelection: false })) {
       errors.push(new Error(t("editor.imageInsertFailed")));
-    }
+    } else if (nodes.length && !errors.length) options.onInserted();
   } catch (error) {
     errors.push(error);
   } finally {
@@ -84,6 +85,7 @@ export const ParaphImage = Node.create<ImageUploadOptions>({
       docId: () => "",
       canUpload: () => false,
       onError: (error) => console.error(error),
+      onInserted: () => undefined,
     };
   },
   addAttributes() {
