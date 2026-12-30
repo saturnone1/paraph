@@ -2,11 +2,17 @@
 import { Bot, Terminal } from "lucide-vue-next";
 import { computed } from "vue";
 import { t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { authorAttribution } from "../utils/presentation";
 import { toolIcon } from "../utils/tool-icons";
 
 const props = defineProps<{ name: string; agent: boolean }>();
-const author = computed(() => authorAttribution(props.name, props.agent));
+const author = computed(() => {
+  const base = authorAttribution(props.name, props.agent);
+  const person = base.person ? localizeSystemName(base.person) : base.person;
+  const label = person && base.tool ? `${person} · ${base.tool}` : person || base.tool || base.label;
+  return { ...base, person, label };
+});
 const icon = computed(() => toolIcon(author.value.tool));
 </script>
 

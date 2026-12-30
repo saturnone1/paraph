@@ -4,12 +4,14 @@ import { ko } from "../web/src/i18n/ko";
 import { locale, setLocale, t } from "../web/src/i18n";
 import {
   localizeApiError,
+  localizeAuditAction,
   localizeBlockEditError,
   localizeBlockType,
   localizeBuiltinTemplate,
   localizeMarkdownWarnings,
   localizeSuggestionConflict,
   localizeSuggestionSummary,
+  localizeSystemName,
 } from "../web/src/i18n/translate-server";
 import { formatRelativeTime } from "../web/src/utils/presentation";
 
@@ -107,6 +109,22 @@ test("server API errors and WASM messages localize to Korean", () => {
     builtin: true,
     name: "RFC / Technical spec",
     description: "Structured technical proposal",
+    bodyMd: "# RFC: Proposal title",
   });
   expect(localized.name).toBe("RFC / 기술 명세서");
+  expect(localized.bodyMd).toContain("## 배경");
+  expect(localized.bodyMd).toContain("## 롤아웃 계획");
+
+  for (const id of ["builtin:adr", "builtin:meeting-notes", "builtin:postmortem"]) {
+    const item = localizeBuiltinTemplate({ id, builtin: true, name: "en", description: "en", bodyMd: "en" });
+    expect(item.bodyMd).not.toBe("en");
+  }
+
+  expect(localizeAuditAction("doc.create")).toBe("문서 생성");
+  expect(localizeAuditAction("auth.login_failed")).toBe("로그인 실패");
+  expect(localizeSystemName("Instance Admin")).toBe("인스턴스 관리자");
+  expect(localizeSystemName("Workspace Owner")).toBe("워크스페이스 소유자");
+  setLocale("en");
+  expect(localizeAuditAction("doc.create")).toBe("doc.create");
+  expect(localizeSystemName("Instance Admin")).toBe("Instance Admin");
 });

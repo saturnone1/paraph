@@ -159,7 +159,7 @@ onMounted(async () => {
       </div>
     </header>
 
-    <main class="auth-stage">
+    <main id="main-content" tabindex="-1" class="auth-stage">
       <section class="auth-card" aria-labelledby="login-heading">
         <div class="auth-card-head">
           <h1 id="login-heading" class="auth-title">{{ t("auth.signIn") }}</h1>

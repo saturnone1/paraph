@@ -27,7 +27,7 @@ import {
 } from "lucide-vue-next";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import { type EditorInteractionMode, redo, undo } from "loro-prosemirror";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { WasmBlockConversion, WasmNodeAttrs } from "loro-prosemirror";
 import { t } from "../i18n";
 import { useSuggestionsStore } from "../stores/suggestions";
@@ -68,18 +68,50 @@ const linkAddress = ref("");
 const linkError = ref(false);
 const editorTick = ref(0);
 const tools = ref<HTMLElement>();
+const hasOverflow = ref(false);
 const atEnd = ref(false);
+let toolsObserver: ResizeObserver | undefined;
 
 function updateOverflow() {
   const row = tools.value;
-  atEnd.value = !!row && row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+  if (!row) {
+    hasOverflow.value = false;
+    atEnd.value = false;
+    return;
+  }
+  hasOverflow.value = row.scrollWidth > row.clientWidth + 2;
+  atEnd.value = hasOverflow.value && row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
 }
 
 function scrollTools() {
   const row = tools.value;
   if (!row) return;
-  row.scrollLeft = atEnd.value ? 0 : row.scrollLeft + row.clientWidth - 44;
+  row.scrollLeft = atEnd.value ? 0 : row.scrollLeft + Math.max(120, row.clientWidth - 44);
+  requestAnimationFrame(updateOverflow);
 }
+
+watch(tools, (el, _prev, onCleanup) => {
+  if (!el) return;
+  updateOverflow();
+  if (typeof ResizeObserver !== "undefined") {
+    toolsObserver = new ResizeObserver(updateOverflow);
+    toolsObserver.observe(el);
+    onCleanup(() => {
+      toolsObserver?.disconnect();
+      toolsObserver = undefined;
+    });
+  }
+});
+
+onMounted(() => {
+  window.addEventListener("resize", updateOverflow);
+  void nextTick(updateOverflow);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", updateOverflow);
+  toolsObserver?.disconnect();
+});
 
 watch(
   () => props.editor,
@@ -256,7 +288,7 @@ function setBlockStyle(event: Event): void {
 
 <template>
   <div class="editor-toolbar" :class="{ 'source-toolbar': markdown }" role="toolbar" :aria-label="t('toolbar.formattingAria')">
-    <div v-if="!markdown" ref="tools" class="tool-group formatting-tools" @scroll="updateOverflow">
+    <div v-if="!markdown" ref="tools" class="tool-group formatting-tools" :class="{ 'has-overflow': hasOverflow }" @scroll="updateOverflow">
       <button
         v-if="canAddComment"
         type="button"

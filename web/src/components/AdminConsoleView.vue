@@ -86,7 +86,7 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
         </button>
       </div>
     </header>
-    <main class="admin-wrap">
+    <main id="main-content" tabindex="-1" class="admin-wrap">
       <h1 class="home-title">{{ t("admin.consoleTitle") }}</h1>
       <p v-if="authError" class="docs-error-banner" role="alert">{{ authError }}</p>
       <p v-else-if="!auth.loaded" class="admin-muted" role="status">{{ t("admin.checkingAccess") }}</p>

@@ -134,15 +134,17 @@ describe("calendar month grid and journal drafts", () => {
     expect(shiftMonth(2026, 0, -1)).toEqual({ year: 2025, month: 11 });
   });
 
-  test("builds localized journal drafts", () => {
+  test("builds localized journal drafts without duplicate H1", () => {
     const koDraft = buildJournalDraft("2026-12-30", "ko");
     expect(koDraft.title).toBe("2026-12-30 일지");
     expect(koDraft.tags).toEqual(["일지"]);
-    expect(koDraft.markdown).toContain("# 2026-12-30 일지");
+    expect(koDraft.markdown).toContain("## 오늘의 기록");
+    expect(koDraft.markdown).not.toContain("# 2026-12-30 일지");
 
     const enDraft = buildJournalDraft("2026-12-30", "en");
     expect(enDraft.title).toBe("2026-12-30 Journal");
     expect(enDraft.tags).toEqual(["journal"]);
-    expect(enDraft.markdown).toContain("# 2026-12-30 Journal");
+    expect(enDraft.markdown).toContain("## Notes");
+    expect(enDraft.markdown).not.toContain("# 2026-12-30 Journal");
   });
 });

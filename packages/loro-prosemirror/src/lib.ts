@@ -426,7 +426,35 @@ export function createNodeFromLoroObj(
       retval = schema.node(nodeName, rawAttrs, mappedChildren);
       WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(retval, obj.id);
     } catch (err) {
-      console.error("Failed to materialize ProseMirror node from LoroMap:", err);
+      const rawAttrs = attributes.toJSON();
+      if (
+        (nodeName === "listItem" || nodeName === "taskItem") &&
+        schema.nodes.paragraph &&
+        mappedChildren[0]?.type.name !== "paragraph"
+      ) {
+        try {
+          retval = schema.node(nodeName, rawAttrs, [
+            schema.nodes.paragraph.create(),
+            ...mappedChildren,
+          ]);
+          WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(retval, obj.id);
+        } catch (fallbackErr) {
+          console.error("Failed to materialize ProseMirror node from LoroMap:", fallbackErr);
+        }
+      } else if (
+        nodeName === "blockquote" &&
+        schema.nodes.paragraph &&
+        mappedChildren.length === 0
+      ) {
+        try {
+          retval = schema.node(nodeName, rawAttrs, [schema.nodes.paragraph.create()]);
+          WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(retval, obj.id);
+        } catch (fallbackErr) {
+          console.error("Failed to materialize ProseMirror node from LoroMap:", fallbackErr);
+        }
+      } else {
+        console.error("Failed to materialize ProseMirror node from LoroMap:", err);
+      }
     }
   } else if (obj instanceof LoroText) {
     const textNodes: Node[] = [];

@@ -1095,7 +1095,15 @@ export function createParaphEditorExtensions(
           ["div", 0]];
       },
     }),
-    TaskItem.configure({ nested: true }),
+    TaskItem.configure({
+      nested: true,
+      a11y: {
+        checkboxLabel: (node) =>
+          t("editor.taskItemCheckboxAria", {
+            text: node.textContent.trim() || t("editor.taskItemUntitled"),
+          }),
+      },
+    }),
     Table.configure({ resizable: false, HTMLAttributes: { class: "doc-table" } }),
     TableRow,
     TableHeader,

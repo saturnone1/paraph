@@ -40,8 +40,8 @@ import { resolveSourceComments } from "../editor/source-comments";
 import {
   closeSlashMenu, highlightSlashCommand, runSlashCommand, SlashCommands, type SlashCommand, type SlashMenu,
 } from "../editor/slash-commands";
-import { t } from "../i18n";
-import { localizeMarkdownWarnings } from "../i18n/translate-server";
+import { locale, t } from "../i18n";
+import { localizeMarkdownWarnings, localizeSystemName } from "../i18n/translate-server";
 import { usePaletteStore, type PaletteAction } from "../stores/palette";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { useAuthStore } from "../stores/auth";
@@ -696,6 +696,11 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
   const editor = new Editor({
     editable:
       session.isHydrated && initialMode !== "viewing" && !isSessionLocked(),
+    editorProps: {
+      attributes: {
+        "aria-label": t("editor.bodyAria"),
+      },
+    },
     extensions: [
       ...createParaphEditorExtensions(
         client.doc,
@@ -1254,8 +1259,19 @@ onBeforeRouteLeave(confirmLeave);
 onBeforeRouteUpdate((to, from) => sessionKey(to) === sessionKey(from) || confirmLeave());
 watch(() => sessionKey(route), () => { void mountDocumentSession(); });
 
+watch(locale, () => {
+  editorRef.value?.view.dom.setAttribute("aria-label", t("editor.bodyAria"));
+});
+
+const compactHeaderQuery = typeof window !== "undefined" ? window.matchMedia("(width < 1024px)") : null;
+const compactHeader = ref(compactHeaderQuery?.matches ?? false);
+function updateCompactHeader() {
+  compactHeader.value = compactHeaderQuery?.matches ?? false;
+}
+
 onMounted(() => {
   window.addEventListener("beforeunload", warnBeforeUnload);
+  compactHeaderQuery?.addEventListener("change", updateCompactHeader);
   isUnmounted = false;
   session.setTheme(session.theme);
   window.addEventListener("keydown", handleEditorKeydown, true);
@@ -1264,6 +1280,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("beforeunload", warnBeforeUnload);
+  compactHeaderQuery?.removeEventListener("change", updateCompactHeader);
   unregisterPalette();
   isUnmounted = true;
   mountSequence += 1;
@@ -1276,6 +1293,7 @@ onBeforeUnmount(() => {
   <div class="paraph-shell editor-shell">
     <EditorHeader
       :mobile="mobile"
+      :compact-utilities="compactHeader"
       :outline-open="outlineVisible"
       :can-toggle-outline="session.isHydrated && !isSessionLocked()"
       :docs-open="docsOpen"
@@ -1350,30 +1368,31 @@ onBeforeUnmount(() => {
 
     <span hidden data-testid="wasm-status">{{ session.wasmReady ? `v${session.wasmVersion}` : "loading" }}</span>
 
-    <EditorToolbar
-      v-if="!epochConflict"
-      :editor="editorRef"
-      :markdown="markdown"
-      :can-upload-image="imageUpload.canUpload()"
-      :can-add-comment="canComment && !markdown"
-      :selection="!slashMenu && !wikiMenu && !coarse && canComment && !markdown ? selection : null"
-      :mobile="mobile"
-      :suggest-link="suggestLink"
-      :has-comment-selection="selection !== null || comments.draftAnchor !== null"
-      @select-surface="selectSurface($event, true)"
-      @add-image="handleAddImage"
-      @add-comment="editorComments.startDraft()"
-      @select-mode="handleSelectMode"
-      @suggest-format="handleSuggestFormat"
-      @suggest-block="handleSuggestBlock"
-    />
+    <section v-if="!epochConflict" class="editor-toolbar-region" :aria-label="t('toolbar.formattingAria')">
+      <EditorToolbar
+        :editor="editorRef"
+        :markdown="markdown"
+        :can-upload-image="imageUpload.canUpload()"
+        :can-add-comment="canComment && !markdown"
+        :selection="!slashMenu && !wikiMenu && !coarse && canComment && !markdown ? selection : null"
+        :mobile="mobile"
+        :suggest-link="suggestLink"
+        :has-comment-selection="selection !== null || comments.draftAnchor !== null"
+        @select-surface="selectSurface($event, true)"
+        @add-image="handleAddImage"
+        @add-comment="editorComments.startDraft()"
+        @select-mode="handleSelectMode"
+        @suggest-format="handleSuggestFormat"
+        @suggest-block="handleSuggestBlock"
+      />
+    </section>
 
     <div v-if="reviewRequested" class="signoff-banner" role="status">
       <strong>{{ t("editor.reviewRequestedBanner") }}</strong>
       <button type="button" class="btn" @click="approvals.open = true">{{ t("editor.reviewDocument") }}</button>
     </div>
     <ReviewBar v-if="!epochConflict" @focus="focusMarginCard($event, true)" @undo="undoReview" />
-    <main class="editor-workspace" :class="{ 'with-drawer': comments.drawerOpen }">
+    <main id="main-content" tabindex="-1" class="editor-workspace" :class="{ 'with-drawer': comments.drawerOpen }">
       <DocumentSidebar v-if="docsSpace && docsOpen && !isSessionLocked()" :key="docsSpace.teamId ?? 'personal'"
         :team-id="docsSpace.teamId" :name="docsSpace.name" @close="toggleDocs" />
       <RawMarkdownEditor
@@ -1399,7 +1418,7 @@ onBeforeUnmount(() => {
               <h1 class="print-document-title">{{ session.docTitle || session.docId }}</h1>
               <div v-if="session.docUuid" class="doc-meta-row">
                 <span v-for="tag in session.docTags" :key="tag" class="doc-meta-tag">#{{ tag }}</span>
-                <span v-if="session.docOwnerName"><strong>{{ t("editor.ownerPrefix") }}</strong> {{ session.docOwnerName }}</span>
+                <span v-if="session.docOwnerName"><strong>{{ t("editor.ownerPrefix") }}</strong> {{ localizeSystemName(session.docOwnerName) }}</span>
                 <time v-if="session.docUpdatedAt" :datetime="session.docUpdatedAt" class="tabular">
                   {{ t("time.updated", { time: formatRelativeTime(session.docUpdatedAt) }) }}
                 </time>

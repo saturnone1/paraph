@@ -3,6 +3,7 @@ import AuthorName from "./AuthorName.vue";
 import { computed, ref, watch } from "vue";
 import { adminAuditExportUrl, listAdminAuditLogs, type AuditLogEntry } from "../api/client";
 import { formatLocalizedDate, t } from "../i18n";
+import { localizeAuditAction } from "../i18n/translate-server";
 import { isNativeMobile, shareApiDownload } from "../mobile/native";
 
 const entries = ref<AuditLogEntry[]>([]);
@@ -81,7 +82,7 @@ function formatDate(iso: string) {
 <template>
   <section class="admin-card">
     <form class="admin-filter-bar" @submit.prevent="applyFilters">
-      <label class="admin-field">{{ t("admin.action") }}<input v-model="action" class="text-input" type="text" /></label>
+      <label class="admin-field">{{ t("admin.action") }}<input v-model="action" class="text-input" type="text" :placeholder="t('admin.actionPlaceholder')" /></label>
       <label class="admin-field">{{ t("admin.documentId") }}
         <input v-model="docId" class="text-input" type="text"
           :aria-invalid="documentIdInvalid" :aria-describedby="documentIdInvalid ? 'audit-doc-id-error' : undefined" />
@@ -112,7 +113,10 @@ function formatDate(iso: string) {
         <tbody>
           <tr v-for="entry in entries" :key="entry.id">
             <td class="tabular"><time :datetime="entry.occurredAt">{{ formatDate(entry.occurredAt) }}</time></td>
-            <td><code>{{ entry.action }}</code></td>
+            <td>
+              <span class="audit-action-label" :title="entry.action">{{ localizeAuditAction(entry.action) }}</span>
+              <code v-if="localizeAuditAction(entry.action) !== entry.action" class="audit-action-code">{{ entry.action }}</code>
+            </td>
             <td>
               <AuthorName
                 :name="entry.actorDisplayName || entry.actorEmail || entry.actorUserId || (entry.actorLinkId ? t('common.shareLink') : entry.actorAnonId ? t('common.guest') : t('common.system'))"
@@ -122,7 +126,7 @@ function formatDate(iso: string) {
             <td><code v-if="entry.docId">{{ entry.docId }}</code><span v-else class="admin-muted">{{ t("common.none") }}</span></td>
             <td>
               <details v-if="Object.keys(entry.metadata).length">
-                <summary>{{ t("admin.metadata") }}</summary><pre>{{ JSON.stringify(entry.metadata, null, 2) }}</pre>
+                <summary>{{ t("admin.metadata") }}</summary><pre tabindex="0">{{ JSON.stringify(entry.metadata, null, 2) }}</pre>
               </details>
             </td>
           </tr>

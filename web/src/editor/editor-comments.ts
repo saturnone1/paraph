@@ -179,13 +179,13 @@ export function useEditorComments(
       return !code;
     });
     const viewportTop = Math.max(52, viewport?.top ?? 0);
-    const fitsAbove = rect.top - 8 - 44 >= viewportTop;
+    const fitsAbove = !code && rect.top - 14 - 44 >= viewportTop;
     selection.value = {
       from, to, code,
       left: rect.left + rect.width / 2,
       top: fitsAbove
-        ? rect.top - 8
-        : Math.min(window.innerHeight - 44, Math.max(viewportTop + 4, rect.bottom + 8)),
+        ? rect.top - 14
+        : Math.min(window.innerHeight - 44, Math.max(viewportTop + 4, rect.bottom + 10)),
       below: !fitsAbove,
     };
   }

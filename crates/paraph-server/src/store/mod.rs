@@ -1343,14 +1343,117 @@ pub(crate) fn title_from_slug(slug: &str) -> String {
     }
 }
 
+fn is_table_separator_row(line: &str) -> bool {
+    let trimmed = line.trim().trim_matches('|').trim();
+    !trimmed.is_empty()
+        && trimmed.contains('-')
+        && trimmed
+            .chars()
+            .all(|ch| matches!(ch, '-' | ':' | '|' | ' ' | '\t'))
+}
+
+fn strip_markdown_links_and_inline(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        // Unescape backslash-escaped markdown punctuation (e.g. `\_`, `\*`, `\[`).
+        if chars[i] == '\\' && i + 1 < chars.len() && chars[i + 1].is_ascii_punctuation() {
+            out.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        // Convert `![alt](url)` and `[label](url)` to plain alt/label text.
+        let is_image = chars[i] == '!' && i + 1 < chars.len() && chars[i + 1] == '[';
+        if is_image || chars[i] == '[' {
+            let start_label = if is_image { i + 2 } else { i + 1 };
+            if let Some(close_bracket) = chars[start_label..].iter().position(|&c| c == ']') {
+                let bracket_idx = start_label + close_bracket;
+                if bracket_idx + 1 < chars.len() && chars[bracket_idx + 1] == '(' {
+                    if let Some(close_paren) =
+                        chars[bracket_idx + 2..].iter().position(|&c| c == ')')
+                    {
+                        let label: String = chars[start_label..bracket_idx].iter().collect();
+                        out.push_str(&strip_markdown_links_and_inline(&label));
+                        i = bracket_idx + 2 + close_paren + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        // Strip formatting delimiters (`**`, `__`, `~~`, `` ` ``, `*`, `|`).
+        if chars[i] == '`' || chars[i] == '*' || chars[i] == '~' {
+            i += 1;
+            continue;
+        }
+        if chars[i] == '_'
+            && ((i + 1 < chars.len() && chars[i + 1] == '_')
+                || i == 0
+                || chars[i - 1].is_whitespace()
+                || i + 1 == chars.len()
+                || chars[i + 1].is_whitespace())
+        {
+            i += 1;
+            continue;
+        }
+        if chars[i] == '|' {
+            out.push(' ');
+            i += 1;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn strip_markdown_line_prefix(line: &str) -> &str {
+    let mut s = line.trim();
+    loop {
+        let before = s;
+        s = s.trim_start_matches('#').trim_start();
+        if let Some(rest) = s.strip_prefix('>') {
+            s = rest.trim_start();
+        }
+        if let Some(rest) = s
+            .strip_prefix("- [ ] ")
+            .or_else(|| s.strip_prefix("- [x] "))
+            .or_else(|| s.strip_prefix("- [X] "))
+            .or_else(|| s.strip_prefix("* [ ] "))
+            .or_else(|| s.strip_prefix("* [x] "))
+            .or_else(|| s.strip_prefix("* [X] "))
+            .or_else(|| s.strip_prefix("- "))
+            .or_else(|| s.strip_prefix("* "))
+            .or_else(|| s.strip_prefix("+ "))
+        {
+            s = rest.trim_start();
+        } else if let Some(dot) = s.find(". ") {
+            if dot > 0 && dot <= 4 && s[..dot].chars().all(|c| c.is_ascii_digit()) {
+                s = s[dot + 2..].trim_start();
+            }
+        }
+        if s == before {
+            break;
+        }
+    }
+    s
+}
+
 pub(crate) fn make_excerpt(content_md: &str) -> String {
     let mut collapsed = String::new();
     for line in content_md.lines() {
-        let stripped = line.trim().trim_start_matches('#').trim();
-        if stripped.is_empty() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("```")
+            || trimmed.starts_with("~~~")
+            || trimmed == "---"
+            || trimmed == "***"
+            || is_table_separator_row(trimmed)
+        {
             continue;
         }
-        for word in stripped.split_whitespace() {
+        let plain_line = strip_markdown_links_and_inline(strip_markdown_line_prefix(trimmed));
+        for word in plain_line.split_whitespace() {
             if !collapsed.is_empty() {
                 collapsed.push(' ');
             }
@@ -1496,5 +1599,28 @@ mod tests {
         assert_eq!(validate_slug("rfc-012_v1").unwrap(), "rfc-012_v1");
         assert!(validate_slug("bad/slug").is_err());
         assert!(validate_slug("").is_err());
+    }
+
+    #[test]
+    fn make_excerpt_strips_markdown_syntax() {
+        let md = concat!(
+            "# 회의록\n\n",
+            "**테스트\\_Bold** 및 [링크 테스트 문구](https://paraph.page)와 `코드`\n\n",
+            "| Name | Role |\n",
+            "| --- | --- |\n",
+            "| Alice | Lead |\n\n",
+            "- [ ] 할 일 항목\n",
+            "> 인용구 내용\n",
+        );
+        let excerpt = make_excerpt(md);
+        assert!(excerpt.contains("테스트_Bold"));
+        assert!(excerpt.contains("링크 테스트 문구"));
+        assert!(!excerpt.contains("https://paraph.page"));
+        assert!(!excerpt.contains("**"));
+        assert!(!excerpt.contains("---"));
+        assert!(!excerpt.contains("|"));
+        assert!(!excerpt.contains("[ ]"));
+        assert!(excerpt.contains("할 일 항목"));
+        assert!(excerpt.contains("인용구 내용"));
     }
 }

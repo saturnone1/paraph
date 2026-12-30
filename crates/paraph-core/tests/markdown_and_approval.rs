@@ -1438,3 +1438,70 @@ fn image_link_cannot_bypass_destination_validation() {
         .is_err());
     }
 }
+
+#[test]
+fn list_items_starting_with_nested_blocks_preserve_content_and_schema() {
+    let source = concat!(
+        "# 중첩 리스트 테스트\n\n",
+        "- 일반 항목\n",
+        "- - 중첩 리스트 항목\n",
+        "- > 리스트 안 인용구\n",
+        "- - [ ] 중첩 할 일\n",
+        "- ```rust\n  let x = 1;\n  ```\n",
+    );
+    let doc = document(source);
+    let exported: serde_json::Value =
+        serde_json::from_slice(&export_prosemirror_json(&doc, ViewProjection::Full).unwrap())
+            .unwrap();
+
+    fn assert_list_items_start_with_paragraph(node: &serde_json::Value) {
+        if matches!(node["type"].as_str(), Some("listItem" | "taskItem")) {
+            let first = node["content"]
+                .as_array()
+                .and_then(|children| children.first())
+                .and_then(|child| child["type"].as_str());
+            assert_eq!(
+                first,
+                Some("paragraph"),
+                "listItem/taskItem must begin with paragraph for ProseMirror schema: {node}"
+            );
+        }
+        if let Some(children) = node["content"].as_array() {
+            for child in children {
+                assert_list_items_start_with_paragraph(child);
+            }
+        }
+    }
+
+    assert_list_items_start_with_paragraph(&exported);
+
+    let projected = markdown(&doc);
+    for expected in [
+        "일반 항목",
+        "중첩 리스트 항목",
+        "리스트 안 인용구",
+        "중첩 할 일",
+        "let x = 1;",
+    ] {
+        assert!(
+            projected.contains(expected),
+            "expected '{expected}' to survive Markdown->Loro->Markdown roundtrip, got:\n{projected}"
+        );
+    }
+
+    // Re-importing the projected Markdown must also preserve all items cleanly.
+    let roundtripped = document(&projected);
+    let second = markdown(&roundtripped);
+    for expected in [
+        "일반 항목",
+        "중첩 리스트 항목",
+        "리스트 안 인용구",
+        "중첩 할 일",
+        "let x = 1;",
+    ] {
+        assert!(
+            second.contains(expected),
+            "expected '{expected}' to survive second roundtrip, got:\n{second}"
+        );
+    }
+}

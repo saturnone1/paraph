@@ -49,6 +49,22 @@ impl Frame {
             "tableHeader" | "tableCell" => {
                 self.content = vec![node("paragraph", Value::Null, self.content)];
             }
+            "listItem" | "taskItem" => {
+                if self
+                    .content
+                    .first()
+                    .and_then(|child| child["type"].as_str())
+                    != Some("paragraph")
+                {
+                    self.content
+                        .insert(0, node("paragraph", Value::Null, vec![]));
+                }
+            }
+            "blockquote" => {
+                if self.content.is_empty() {
+                    self.content.push(node("paragraph", Value::Null, vec![]));
+                }
+            }
             "codeBlock" | "htmlBlock" => {
                 if let Some(last) = self.content.last_mut() {
                     let text = last["text"].as_str().unwrap_or_default();

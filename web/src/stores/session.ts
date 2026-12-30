@@ -18,13 +18,17 @@ function loadInitialTheme(): "light" | "dark" {
   } catch {
     // Ignore storage unavailability in restricted contexts.
   }
+  if (typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+    return "dark";
+  }
   return "light";
 }
 
-function applyThemeToDocument(next: "light" | "dark"): void {
+function applyThemeToDocument(next: "light" | "dark", persist = true): void {
   if (typeof document !== "undefined") {
     document.documentElement.setAttribute("data-theme", next);
   }
+  if (!persist) return;
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, next);
   } catch {
@@ -80,7 +84,7 @@ const EMPTY_SUMMARY: WasmDocSummary = {
 
 export const useDocSessionStore = defineStore("docSession", () => {
   const initialTheme = loadInitialTheme();
-  applyThemeToDocument(initialTheme);
+  applyThemeToDocument(initialTheme, false);
   const theme = ref<"light" | "dark">(initialTheme);
   const docId = ref<string>("spike");
   const docUuid = ref<string>("");
@@ -133,14 +137,14 @@ export const useDocSessionStore = defineStore("docSession", () => {
 
   const canManageSharing = computed(() => role.value === "owner" && !useAuthStore().demo);
 
-  function setTheme(next: "light" | "dark"): void {
+  function setTheme(next: "light" | "dark", persist = false): void {
     theme.value = next;
-    applyThemeToDocument(next);
+    applyThemeToDocument(next, persist);
     syncNativeTheme(next);
   }
 
   function toggleTheme(): void {
-    setTheme(theme.value === "light" ? "dark" : "light");
+    setTheme(theme.value === "light" ? "dark" : "light", true);
   }
 
   function resetDocMetadata(slug: string): void {

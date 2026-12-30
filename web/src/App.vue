@@ -90,6 +90,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
 </script>
 
 <template>
+  <a href="#main-content" class="skip-link">{{ t("app.skipToMain") }}</a>
   <aside v-if="auth.demo" class="demo-banner">
     <strong v-if="demoFull" role="status">{{ t("app.demoStorageFull") }}</strong>
     {{ t("app.demoBanner", {

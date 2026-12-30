@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Sun,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import {
   ApiClientError,
@@ -20,6 +20,7 @@ import {
   type DocRecord,
 } from "../api/client";
 import { intlLocale, locale, t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
@@ -70,6 +71,7 @@ const filterMode = ref<CalendarFilterMode>("all");
 const fallbackBasis = ref<CalendarFallbackBasis>("created");
 const selectedSpace = ref<string>("all");
 
+const gridRef = ref<HTMLElement | null>(null);
 const docs = ref<DocRecord[]>([]);
 const loading = ref(true);
 const creating = ref(false);
@@ -106,6 +108,16 @@ const selectedDateHeading = computed(() => {
   }).format(date);
 });
 
+const selectedShortDate = computed(() => {
+  const parsed = parseDateKey(selectedDateKey.value);
+  if (!parsed) return selectedDateKey.value;
+  const date = new Date(parsed.year, parsed.month, parsed.day);
+  return new Intl.DateTimeFormat(intlLocale(), {
+    month: "long",
+    day: "numeric",
+  }).format(date);
+});
+
 const activeTeamId = computed(() => {
   if (selectedSpace.value === "all" || selectedSpace.value === "personal") return undefined;
   return teams.mine.find((team) => team.id === selectedSpace.value)?.id;
@@ -127,6 +139,23 @@ const docsByDate = computed(() =>
 const monthCells = computed<CalendarDayCell[]>(() =>
   buildMonthGrid(viewYear.value, viewMonth.value, todayKey),
 );
+
+const monthWeeks = computed<CalendarDayCell[][]>(() => {
+  const weeks: CalendarDayCell[][] = [];
+  for (let i = 0; i < monthCells.value.length; i += 7) {
+    weeks.push(monthCells.value.slice(i, i + 7));
+  }
+  return weeks;
+});
+
+const focusableDateKey = computed(() => {
+  if (monthCells.value.some((cell) => cell.dateKey === selectedDateKey.value)) {
+    return selectedDateKey.value;
+  }
+  const todayCell = monthCells.value.find((cell) => cell.inCurrentMonth && cell.isToday);
+  if (todayCell) return todayCell.dateKey;
+  return monthCells.value.find((cell) => cell.inCurrentMonth)?.dateKey ?? monthCells.value[0]?.dateKey ?? "";
+});
 
 const monthStats = computed(() => {
   let docCount = 0;
@@ -162,9 +191,15 @@ function sourceLabel(source: CalendarDateSource): string {
 
 function dayAriaLabel(cell: CalendarDayCell): string {
   const count = entriesForCell(cell.dateKey).length;
+  const formatted = new Intl.DateTimeFormat(intlLocale(), {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  }).format(new Date(cell.year, cell.month, cell.day));
   return count > 0
-    ? t("calendar.dayCountAria", { date: cell.dateKey, count })
-    : t("calendar.dayEmptyAria", { date: cell.dateKey });
+    ? t("calendar.dayCountAria", { day: String(cell.day), date: formatted, count })
+    : t("calendar.dayEmptyAria", { day: String(cell.day), date: formatted });
 }
 
 function moveMonth(delta: number): void {
@@ -188,16 +223,66 @@ function selectDay(cell: CalendarDayCell): void {
   }
 }
 
+async function moveFocusToDate(target: Date): Promise<void> {
+  const nextKey = localDateKeyFromDate(target);
+  selectedDateKey.value = nextKey;
+  viewYear.value = target.getFullYear();
+  viewMonth.value = target.getMonth();
+  await nextTick();
+  gridRef.value?.querySelector<HTMLButtonElement>(`button[data-date="${nextKey}"]`)?.focus();
+}
+
+function handleDayKeydown(event: KeyboardEvent, cell: CalendarDayCell): void {
+  const current = new Date(cell.year, cell.month, cell.day);
+  let target: Date | null = null;
+  switch (event.key) {
+    case "ArrowLeft":
+      target = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 1);
+      break;
+    case "ArrowRight":
+      target = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
+      break;
+    case "ArrowUp":
+      target = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 7);
+      break;
+    case "ArrowDown":
+      target = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 7);
+      break;
+    case "Home":
+      target = new Date(current.getFullYear(), current.getMonth(), current.getDate() - current.getDay());
+      break;
+    case "End":
+      target = new Date(current.getFullYear(), current.getMonth(), current.getDate() + (6 - current.getDay()));
+      break;
+    case "PageUp": {
+      const prev = shiftMonth(cell.year, cell.month, -1);
+      const maxDay = new Date(prev.year, prev.month + 1, 0).getDate();
+      target = new Date(prev.year, prev.month, Math.min(cell.day, maxDay));
+      break;
+    }
+    case "PageDown": {
+      const next = shiftMonth(cell.year, cell.month, 1);
+      const maxDay = new Date(next.year, next.month + 1, 0).getDate();
+      target = new Date(next.year, next.month, Math.min(cell.day, maxDay));
+      break;
+    }
+    default:
+      return;
+  }
+  event.preventDefault();
+  void moveFocusToDate(target);
+}
+
 function openDocument(slug: string): void {
   void router.push({ name: "document", params: { slug } });
 }
 
-async function createJournalForSelectedDate(): Promise<void> {
+async function createJournalForDate(dateKey: string): Promise<void> {
   if (creating.value) return;
   creating.value = true;
   errorMessage.value = null;
   try {
-    const draft = buildJournalDraft(selectedDateKey.value, locale.value);
+    const draft = buildJournalDraft(dateKey, locale.value);
     const created = await createDoc({
       title: draft.title,
       tags: draft.tags,
@@ -227,6 +312,10 @@ async function createJournalForSelectedDate(): Promise<void> {
   } finally {
     if (isMounted) creating.value = false;
   }
+}
+
+function createJournalForSelectedDate(): Promise<void> {
+  return createJournalForDate(selectedDateKey.value);
 }
 
 async function loadAllDocs(): Promise<void> {
@@ -330,7 +419,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <main class="home-wrap calendar-wrap">
+    <main id="main-content" tabindex="-1" class="home-wrap calendar-wrap">
       <div class="calendar-container">
         <div class="calendar-hero">
           <div class="calendar-hero-title">
@@ -349,14 +438,15 @@ onBeforeUnmount(() => {
               <RefreshCw :size="14" />
             </button>
             <button
+              v-if="selectedDateKey !== todayKey"
               type="button"
-              class="btn btn-primary"
-              data-testid="calendar-header-new-journal"
+              class="btn"
+              data-testid="calendar-header-today-journal"
               :disabled="creating"
-              @click="createJournalForSelectedDate"
+              @click="createJournalForDate(todayKey)"
             >
               <FilePlus2 :size="14" />
-              <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournal") }}</span>
+              <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.todayJournal") }}</span>
             </button>
           </div>
         </div>
@@ -453,83 +543,96 @@ onBeforeUnmount(() => {
 
         <div class="calendar-layout">
           <section class="calendar-board" :aria-label="t('calendar.gridAria')" :aria-busy="loading">
-            <div class="calendar-weekdays" role="row">
-              <div
-                v-for="weekday in weekdays"
-                :key="weekday.key"
-                class="calendar-weekday"
-                :class="{ 'is-sun': weekday.weekend === 'sun', 'is-sat': weekday.weekend === 'sat' }"
-                role="columnheader"
-              >
-                {{ weekday.label }}
+            <div ref="gridRef" class="calendar-grid-table" role="grid" :aria-label="monthHeading">
+              <div class="calendar-weekdays" role="row">
+                <div
+                  v-for="weekday in weekdays"
+                  :key="weekday.key"
+                  class="calendar-weekday"
+                  :class="{ 'is-sun': weekday.weekend === 'sun', 'is-sat': weekday.weekend === 'sat' }"
+                  role="columnheader"
+                >
+                  {{ weekday.label }}
+                </div>
               </div>
-            </div>
 
-            <div class="calendar-grid" role="grid" :aria-label="monthHeading">
-              <button
-                v-for="cell in monthCells"
-                :key="cell.dateKey"
-                type="button"
-                role="gridcell"
-                class="calendar-day"
-                :class="{
-                  'is-outside': !cell.inCurrentMonth,
-                  'is-today': cell.isToday,
-                  'is-selected': cell.dateKey === selectedDateKey,
-                  'is-sun': cell.weekday === 0,
-                  'is-sat': cell.weekday === 6,
-                  'has-docs': entriesForCell(cell.dateKey).length > 0,
-                }"
-                :data-date="cell.dateKey"
-                :data-testid="`calendar-day-${cell.dateKey}`"
-                :aria-label="dayAriaLabel(cell)"
-                :aria-pressed="cell.dateKey === selectedDateKey"
-                :aria-current="cell.isToday ? 'date' : undefined"
-                @click="selectDay(cell)"
+              <div
+                v-for="(week, weekIndex) in monthWeeks"
+                :key="weekIndex"
+                class="calendar-week-row"
+                role="row"
               >
-                <span class="calendar-day-head">
-                  <span class="calendar-day-num tabular">{{ cell.day }}</span>
-                  <span
-                    v-if="entriesForCell(cell.dateKey).length > 0"
-                    class="calendar-day-count tabular"
-                  >
-                    {{ entriesForCell(cell.dateKey).length }}
-                  </span>
-                </span>
-
-                <span
-                  v-if="entriesForCell(cell.dateKey).length > 0"
-                  class="calendar-day-dots"
-                  aria-hidden="true"
+                <div
+                  v-for="cell in week"
+                  :key="cell.dateKey"
+                  class="calendar-day-cell"
+                  role="gridcell"
+                  :aria-selected="cell.dateKey === selectedDateKey"
                 >
-                  <span
-                    v-for="entry in entriesForCell(cell.dateKey).slice(0, 4)"
-                    :key="entry.doc.id"
-                    class="calendar-dot"
-                    :class="entry.isExplicitJournal ? 'is-journal' : 'is-doc'"
-                  />
-                </span>
+                  <button
+                    type="button"
+                    class="calendar-day"
+                    :class="{
+                      'is-outside': !cell.inCurrentMonth,
+                      'is-today': cell.isToday,
+                      'is-selected': cell.dateKey === selectedDateKey,
+                      'is-sun': cell.weekday === 0,
+                      'is-sat': cell.weekday === 6,
+                      'has-docs': entriesForCell(cell.dateKey).length > 0,
+                    }"
+                    :tabindex="cell.dateKey === focusableDateKey ? 0 : -1"
+                    :data-date="cell.dateKey"
+                    :data-testid="`calendar-day-${cell.dateKey}`"
+                    :aria-current="cell.isToday ? 'date' : undefined"
+                    @click="selectDay(cell)"
+                    @keydown="handleDayKeydown($event, cell)"
+                  >
+                    <span class="sr-only">{{ dayAriaLabel(cell) }}</span>
+                    <span class="calendar-day-head">
+                      <span class="calendar-day-num tabular">{{ cell.day }}</span>
+                      <span
+                        v-if="entriesForCell(cell.dateKey).length > 0"
+                        class="calendar-day-count tabular"
+                      >
+                        {{ entriesForCell(cell.dateKey).length }}
+                      </span>
+                    </span>
 
-                <span
-                  v-if="entriesForCell(cell.dateKey).length > 0"
-                  class="calendar-day-previews"
-                >
-                  <span
-                    v-for="entry in entriesForCell(cell.dateKey).slice(0, 2)"
-                    :key="entry.doc.id"
-                    class="calendar-day-preview"
-                    :class="{ 'is-journal': entry.isExplicitJournal }"
-                  >
-                    {{ entry.doc.title }}
-                  </span>
-                  <span
-                    v-if="entriesForCell(cell.dateKey).length > 2"
-                    class="calendar-day-more"
-                  >
-                    {{ t("calendar.moreDocs", { count: entriesForCell(cell.dateKey).length - 2 }) }}
-                  </span>
-                </span>
-              </button>
+                    <span
+                      v-if="entriesForCell(cell.dateKey).length > 0"
+                      class="calendar-day-dots"
+                      aria-hidden="true"
+                    >
+                      <span
+                        v-for="entry in entriesForCell(cell.dateKey).slice(0, 4)"
+                        :key="entry.doc.id"
+                        class="calendar-dot"
+                        :class="entry.isExplicitJournal ? 'is-journal' : 'is-doc'"
+                      />
+                    </span>
+
+                    <span
+                      v-if="entriesForCell(cell.dateKey).length > 0"
+                      class="calendar-day-previews"
+                    >
+                      <span
+                        v-for="entry in entriesForCell(cell.dateKey).slice(0, 2)"
+                        :key="entry.doc.id"
+                        class="calendar-day-preview"
+                        :class="{ 'is-journal': entry.isExplicitJournal }"
+                      >
+                        {{ entry.doc.title }}
+                      </span>
+                      <span
+                        v-if="entriesForCell(cell.dateKey).length > 2"
+                        class="calendar-day-more"
+                      >
+                        {{ t("calendar.moreDocs", { count: entriesForCell(cell.dateKey).length - 2 }) }}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <footer class="calendar-legend">
@@ -565,6 +668,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <button
+                v-if="selectedEntries.length > 0"
                 type="button"
                 class="btn btn-primary btn-sm"
                 data-testid="calendar-new-journal-btn"
@@ -613,7 +717,7 @@ onBeforeUnmount(() => {
                       >
                         {{ initialsFor(entry.doc.ownerName) }}
                       </span>
-                      <span>{{ entry.doc.ownerName }}</span>
+                      <span>{{ localizeSystemName(entry.doc.ownerName) }}</span>
                     </span>
                     <span v-if="entry.doc.tags.length > 0" class="calendar-doc-tags">
                       #{{ entry.doc.tags.slice(0, 3).join(" #") }}
@@ -638,7 +742,7 @@ onBeforeUnmount(() => {
                 @click="createJournalForSelectedDate"
               >
                 <FilePlus2 :size="14" />
-                <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournalForDate") }}</span>
+                <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournalForDate", { date: selectedShortDate }) }}</span>
               </button>
             </div>
           </aside>

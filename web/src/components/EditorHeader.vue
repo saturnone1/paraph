@@ -8,6 +8,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { ApiClientError, type MarkdownDiffStats } from "../api/client";
 import { t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { useCommentsStore } from "../stores/comments";
 import { useAuthStore } from "../stores/auth";
 import { useApprovalsStore } from "../stores/approvals";
@@ -20,7 +21,8 @@ import FolderDialog from "./FolderDialog.vue";
 import { useTeamsStore } from "../stores/teams";
 import NotificationsBell from "./NotificationsBell.vue";
 
-defineProps<{ mobile: boolean; outlineOpen: boolean; canToggleOutline: boolean; docsOpen: boolean; canToggleDocs: boolean }>();
+const props = defineProps<{ mobile: boolean; compactUtilities?: boolean; outlineOpen: boolean; canToggleOutline: boolean; docsOpen: boolean; canToggleDocs: boolean }>();
+const useUtilityMenu = computed(() => props.mobile || Boolean(props.compactUtilities));
 
 const emit = defineEmits<{
   toggleOffline: [];
@@ -65,6 +67,12 @@ const canOpenShare = computed(
 
 const showSignedInAccount = computed(
   () => !auth.devOpenAccess && auth.authenticated && auth.user !== null,
+);
+
+const visiblePeers = computed(() =>
+  showSignedInAccount.value
+    ? session.peers.filter((peer) => !peer.isSelf)
+    : session.peers,
 );
 
 async function handleSignOut(): Promise<void> {
@@ -173,9 +181,9 @@ const statusLabel = computed(() => {
     </div>
 
     <div class="header-right">
-      <div class="presence-cluster" data-testid="presence-cluster">
+      <div v-if="visiblePeers.length > 0" class="presence-cluster" data-testid="presence-cluster">
         <AuthorAvatar
-          v-for="peer in session.peers.slice(0, 3)"
+          v-for="peer in visiblePeers.slice(0, 3)"
           :key="peer.ephemeralKey"
           :class="['avatar-live', slotClass(peer.colorIndex)]"
           :name="peer.name"
@@ -184,8 +192,8 @@ const statusLabel = computed(() => {
           :data-user-name="peer.name"
           :data-is-self="peer.isSelf ? 'true' : 'false'"
         />
-        <span v-if="session.peers.length > 3" class="presence-count" :title="t('editor.peopleHere', { count: session.peers.length })">
-          +{{ session.peers.length - 3 }}
+        <span v-if="visiblePeers.length > 3" class="presence-count" :title="t('editor.peopleHere', { count: visiblePeers.length })">
+          +{{ visiblePeers.length - 3 }}
         </span>
       </div>
 
@@ -210,12 +218,13 @@ const statusLabel = computed(() => {
         class="btn btn-ghost header-action header-comments"
         data-testid="open-comment-history"
         :aria-expanded="comments.drawerOpen"
-        :aria-label="t('editor.commentsAria', { open: comments.open.length, resolved: comments.resolved.length })"
+        :title="t('editor.commentsAria', { open: comments.open.length, resolved: comments.resolved.length })"
         @click="comments.drawerOpen = !comments.drawerOpen"
       >
-        <MessageSquare :size="14" />
+        <MessageSquare :size="14" aria-hidden="true" />
         <span class="header-action-label">{{ t("editor.comments") }}</span>
-        <span class="count-pill" aria-hidden="true">{{ comments.open.length }}</span>
+        <span class="count-pill">{{ comments.open.length }}</span>
+        <span class="sr-only">{{ t("editor.commentsAria", { open: comments.open.length, resolved: comments.resolved.length }) }}</span>
       </button>
 
       <CommandPaletteTrigger />
@@ -229,18 +238,18 @@ const statusLabel = computed(() => {
       />
 
       <PopoverRoot v-model:open="utilitiesOpen">
-        <PopoverTrigger v-if="mobile" as-child>
+        <PopoverTrigger v-if="useUtilityMenu" as-child>
           <button type="button" class="btn btn-ghost btn-icon header-action" :aria-label="t('editor.moreActions')">
             <Ellipsis :size="19" />
           </button>
         </PopoverTrigger>
         <component
-          :is="mobile ? PopoverContent : 'div'"
-          :class="mobile ? 'header-utility-menu' : 'header-utilities'"
-          v-bind="mobile ? { align: 'end', sideOffset: 6 } : {}"
+          :is="useUtilityMenu ? PopoverContent : 'div'"
+          :class="useUtilityMenu ? 'header-utility-menu' : 'header-utilities'"
+          v-bind="useUtilityMenu ? { align: 'end', sideOffset: 6 } : {}"
         >
           <button v-if="canMove" class="btn btn-ghost btn-icon header-action" :title="t('home.moveToFolder')" :aria-label="t('home.moveToFolder')"
-            @click="utilitiesOpen = false; moving = true"><FolderInput :size="15" /><span v-if="mobile">{{ t("home.moveToFolder") }}</span></button>
+            @click="utilitiesOpen = false; moving = true"><FolderInput :size="15" /><span v-if="useUtilityMenu">{{ t("home.moveToFolder") }}</span></button>
           <button
             v-if="canToggleDocs"
             type="button"
@@ -253,7 +262,7 @@ const statusLabel = computed(() => {
             @click="utilitiesOpen = false; emit('toggleDocs')"
           >
             <FolderTree :size="15" />
-            <span v-if="mobile">{{ docsOpen ? t("editor.hideDocuments") : t("common.documents") }}</span>
+            <span v-if="useUtilityMenu">{{ docsOpen ? t("editor.hideDocuments") : t("common.documents") }}</span>
           </button>
           <button
             v-if="canToggleOutline"
@@ -267,7 +276,7 @@ const statusLabel = computed(() => {
             @click="utilitiesOpen = false; emit('toggleOutline')"
           >
             <PanelLeft :size="15" />
-            <span v-if="mobile">{{ outlineOpen ? t("editor.hideOutline") : t("editor.documentOutline") }}</span>
+            <span v-if="useUtilityMenu">{{ outlineOpen ? t("editor.hideOutline") : t("editor.documentOutline") }}</span>
           </button>
           <button
             type="button"
@@ -281,7 +290,7 @@ const statusLabel = computed(() => {
           >
             <WifiOff v-if="session.simulateOffline" :size="14" />
             <Wifi v-else :size="14" />
-            <span v-if="mobile">{{ session.simulateOffline ? t("editor.reconnectSync") : t("editor.simulateOfflineShort") }}</span>
+            <span v-if="useUtilityMenu">{{ session.simulateOffline ? t("editor.reconnectSync") : t("editor.simulateOfflineShort") }}</span>
           </button>
 
           <button
@@ -294,12 +303,12 @@ const statusLabel = computed(() => {
           >
             <Moon v-if="session.theme === 'light'" :size="14" />
             <Sun v-else :size="14" />
-            <span v-if="mobile">{{ session.theme === "light" ? t("theme.dark") : t("theme.light") }}</span>
+            <span v-if="useUtilityMenu">{{ session.theme === "light" ? t("theme.dark") : t("theme.light") }}</span>
           </button>
 
           <template v-if="showSignedInAccount && auth.user">
             <span
-              v-if="!mobile"
+              v-if="!useUtilityMenu"
               class="user-account-pill"
               :title="auth.user.email"
               data-testid="header-user-badge"
@@ -309,7 +318,7 @@ const statusLabel = computed(() => {
               >
                 {{ initialsFor(auth.user.displayName) }}
               </span>
-              <span class="sr-only">{{ auth.user.displayName }}</span>
+              <span class="sr-only">{{ localizeSystemName(auth.user.displayName) }}</span>
             </span>
             <button
               type="button"
@@ -321,7 +330,7 @@ const statusLabel = computed(() => {
               @click="utilitiesOpen = false; handleSignOut()"
             >
               <LogOut :size="14" />
-              <span v-if="mobile">{{ t("auth.signOut") }}</span>
+              <span v-if="useUtilityMenu">{{ t("auth.signOut") }}</span>
             </button>
           </template>
         </component>

@@ -227,8 +227,6 @@ export function buildJournalDraft(
       title: `${dateKey} 일지`,
       tags: ["일지"],
       markdown: [
-        `# ${dateKey} 일지`,
-        "",
         "## 오늘의 기록",
         "",
         "- 오늘 진행한 내용을 기록하세요.",
@@ -247,8 +245,6 @@ export function buildJournalDraft(
     title: `${dateKey} Journal`,
     tags: ["journal"],
     markdown: [
-      `# ${dateKey} Journal`,
-      "",
       "## Notes",
       "",
       "- Capture what you worked on today.",

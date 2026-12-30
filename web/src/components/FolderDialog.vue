@@ -74,14 +74,20 @@ async function save() {
       <form @submit.prevent="save">
         <h2 id="folder-dialog-title">{{ dialogTitle }}</h2>
         <p v-if="action.kind === 'Delete folder'">{{ t("folder.deleteWarning") }}</p>
-        <input v-if="action.kind === 'New folder' || action.kind === 'Rename folder'" v-model.trim="name" :aria-label="t('folder.folderNameAria')" autofocus maxlength="120" required>
-        <select v-if="moving" v-model="destination" :aria-label="t('folder.destinationAria')" :disabled="busy">
-          <option value="">{{ t("folder.spaceRoot") }}</option>
-          <option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.path }}</option>
-        </select>
+        <label v-if="action.kind === 'New folder' || action.kind === 'Rename folder'" class="folder-field">
+          <span>{{ t("folder.folderNameAria") }}</span>
+          <input v-model.trim="name" :placeholder="t('folder.folderNamePlaceholder')" autofocus maxlength="120" required>
+        </label>
+        <label v-if="moving" class="folder-field">
+          <span>{{ t("folder.destinationAria") }}</span>
+          <select v-model="destination" :disabled="busy">
+            <option value="">{{ t("folder.spaceRoot") }}</option>
+            <option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.path }}</option>
+          </select>
+        </label>
         <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
         <footer><button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t("common.cancel") }}</button>
-          <button class="btn btn-primary" :disabled="busy">{{ action.kind === 'Delete folder' ? t('common.delete') : moving ? t('folder.move') : t('common.save') }}</button></footer>
+          <button class="btn btn-primary" :disabled="busy || ((action.kind === 'New folder' || action.kind === 'Rename folder') && !name.trim())">{{ action.kind === 'Delete folder' ? t('common.delete') : moving ? t('folder.move') : t('common.save') }}</button></footer>
       </form>
     </dialog>
   </Teleport>
@@ -91,6 +97,7 @@ async function save() {
 .folder-dialog::backdrop { background: var(--bg-scrim); }
 form { display: grid; gap: 16px; }
 h2 { margin: 0; font-size: 16px; }
-input, select { padding: 8px; width: 100%; background: var(--bg-page); border: 1px solid var(--border-strong); border-radius: var(--r-sm); color: inherit; }
+.folder-field { display: grid; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-secondary); }
+input, select { padding: 8px 10px; width: 100%; background: var(--bg-page); border: 1px solid var(--border-strong); border-radius: var(--r-sm); color: var(--ink-primary); font-weight: 400; }
 footer { display: flex; gap: 8px; justify-content: flex-end; }
 </style>

@@ -233,7 +233,7 @@ const setupSnippets = computed(() => {
     </header>
 
     <div class="token-page-scroll">
-      <main class="admin-wrap token-page">
+      <main id="main-content" tabindex="-1" class="admin-wrap token-page">
         <h1 class="home-title">{{ t("tokens.heading") }}</h1>
         <div v-if="authError" class="token-error-row">
           <p class="docs-error-banner" role="alert">{{ authError }}</p>
@@ -329,7 +329,7 @@ const setupSnippets = computed(() => {
                     <h3>{{ snippet.label }}</h3>
                     <ApiTokenCopyButton :value="snippet.text" :label="t('tokens.snippetLabel', { label: snippet.label })" />
                   </div>
-                  <pre><code>{{ snippet.text }}</code></pre>
+                  <pre tabindex="0" :aria-label="t('tokens.snippetLabel', { label: snippet.label })"><code>{{ snippet.text }}</code></pre>
                 </section>
               </div>
               <p v-else-if="loading" class="admin-muted" role="status">{{ t("tokens.loadingSetup") }}</p>

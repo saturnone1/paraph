@@ -3,8 +3,8 @@ import { LayoutTemplate, X } from "lucide-vue-next";
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ApiClientError, createDoc, deleteTemplate, listTemplates, type TemplateItem } from "../api/client";
-import { t } from "../i18n";
+import { ApiClientError, createDoc, deleteTemplate, importMarkdownRevision, listTemplates, type TemplateItem } from "../api/client";
+import { locale, t } from "../i18n";
 import { localizeBuiltinTemplate } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { useTeamsStore } from "../stores/teams";
@@ -107,11 +107,20 @@ async function createFromTemplate() {
   actionError.value = "";
   try {
     const defaultTitle = item.id === "builtin:blank" ? t("common.untitled") : item.name;
+    const useLocalizedBuiltinBody =
+      locale.value === "ko" && item.builtin && item.id !== "builtin:blank" && item.bodyMd.trim().length > 0;
     const doc = await createDoc({
-      templateId: item.id,
+      templateId: useLocalizedBuiltinBody ? undefined : item.id,
       title: title.value.trim() || defaultTitle,
       teamId: teamId.value || undefined,
     });
+    if (useLocalizedBuiltinBody) {
+      try {
+        await importMarkdownRevision(doc.id, item.bodyMd, "edit");
+      } catch {
+        // Keep the created document even if localized template seeding fails transiently.
+      }
+    }
     destination = doc.slug;
     open.value = false;
   } catch (err) {

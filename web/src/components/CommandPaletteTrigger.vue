@@ -11,12 +11,13 @@ const palette = usePaletteStore();
     v-if="palette.available"
     type="button"
     class="btn btn-ghost palette-trigger"
-    :aria-label="t('palette.triggerAria')"
+    :title="t('palette.triggerAria')"
     aria-keyshortcuts="Control+K Meta+K"
     data-testid="open-command-palette"
     @click="palette.show($event.currentTarget)"
   >
     <Search :size="16" aria-hidden="true" />
+    <span class="sr-only">{{ t("palette.triggerAria") }}</span>
     <kbd>{{ paletteShortcut }}</kbd>
   </button>
 </template>

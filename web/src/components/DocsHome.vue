@@ -40,7 +40,7 @@ import {
   updateDocMeta,
 } from "../api/client";
 import { locale, t } from "../i18n";
-import { localizeMarkdownWarnings } from "../i18n/translate-server";
+import { localizeMarkdownWarnings, localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
@@ -269,13 +269,6 @@ function reviewLabel(status: string) {
   if (status === "all" || status === "draft" || !Object.hasOwn(table, status)) return "";
   return table[status as keyof typeof table];
 }
-
-const dbBackendLabel = computed(() => {
-  if (!health.value) {
-    return null;
-  }
-  return health.value.db === "postgres" ? "PostgreSQL" : "SQLite WAL";
-});
 
 const countLabel = computed(() =>
   total.value === 1 ? t("home.countOne") : t("home.countMany", { count: total.value }),
@@ -819,20 +812,12 @@ onBeforeUnmount(() => {
         </span>
         <span class="crumb-sep">/</span>
         <span class="home-crumb">{{ t("common.documents") }}</span>
-        <span
-          v-if="dbBackendLabel"
-          class="badge"
-          data-testid="db-backend-badge"
-        >
-          <span class="badge-dot db-dot-ok" />
-          {{ dbBackendLabel }}
-        </span>
       </div>
 
       <div class="header-right">
         <RouterLink v-if="auth.authenticated || auth.devOpenAccess" :to="{ name: 'calendar' }" class="btn btn-ghost home-calendar-link" data-testid="link-calendar"><CalendarDays :size="14" /><span>{{ t("common.calendar") }}</span></RouterLink>
-        <RouterLink v-if="auth.user?.isInstanceAdmin" to="/admin" class="btn btn-ghost" data-testid="link-admin-console">{{ t("common.admin") }}</RouterLink>
-        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost" data-testid="link-api-tokens">{{ t("common.apiMcp") }}</RouterLink>
+        <RouterLink v-if="auth.user?.isInstanceAdmin" to="/admin" class="btn btn-ghost home-admin-link" data-testid="link-admin-console">{{ t("common.admin") }}</RouterLink>
+        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost home-tokens-link" data-testid="link-api-tokens">{{ t("common.apiMcp") }}</RouterLink>
         <CommandPaletteTrigger />
 
         <button
@@ -843,29 +828,6 @@ onBeforeUnmount(() => {
           @click="importInput?.click()"
         ><Upload :size="14" /><span>{{ t("home.importMd") }}</span></button>
         <input ref="importInput" type="file" accept=".md,.markdown,text/markdown" hidden @change="handleImportDoc" />
-
-        <div class="home-create-actions">
-          <button
-            type="button"
-            class="btn btn-primary home-new-doc"
-            data-testid="btn-new-doc"
-            :disabled="creating"
-            @click="handleCreateDoc"
-          >
-            <Plus :size="14" />
-            <span>{{ t("home.newDoc") }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="btn btn-ghost home-template-trigger"
-            data-testid="new-from-template-btn"
-            :aria-label="t('home.newFromTemplate')"
-            :title="t('home.newFromTemplate')"
-            :disabled="creating"
-            @click="palette.showTemplates(activeTeamId, $event.currentTarget)"
-          ><LayoutTemplate :size="15" /><span>{{ t("home.newFromTemplate") }}</span></button>
-        </div>
 
         <NotificationsBell v-if="auth.authenticated || auth.devOpenAccess" />
 
@@ -892,11 +854,11 @@ onBeforeUnmount(() => {
             >
               {{ initialsFor(auth.user.displayName) }}
             </span>
-            <span class="sr-only">{{ auth.user.displayName }}</span>
+            <span class="sr-only">{{ localizeSystemName(auth.user.displayName) }}</span>
           </span>
           <button
             type="button"
-            class="btn btn-ghost btn-icon"
+            class="btn btn-ghost btn-icon home-sign-out"
             :aria-label="t('auth.signOut')"
             :title="t('auth.signOut')"
             :disabled="signingOut"
@@ -906,10 +868,33 @@ onBeforeUnmount(() => {
             <LogOut :size="14" />
           </button>
         </template>
+
+        <div class="home-create-actions">
+          <button
+            type="button"
+            class="btn btn-ghost home-template-trigger"
+            data-testid="new-from-template-btn"
+            :aria-label="t('home.newFromTemplate')"
+            :title="t('home.newFromTemplate')"
+            :disabled="creating"
+            @click="palette.showTemplates(activeTeamId, $event.currentTarget)"
+          ><LayoutTemplate :size="15" /><span>{{ t("home.newFromTemplate") }}</span></button>
+
+          <button
+            type="button"
+            class="btn btn-primary home-new-doc"
+            data-testid="btn-new-doc"
+            :disabled="creating"
+            @click="handleCreateDoc"
+          >
+            <Plus :size="14" />
+            <span>{{ t("home.newDoc") }}</span>
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="home-wrap">
+    <main id="main-content" tabindex="-1" class="home-wrap">
       <div class="home-container">
         <div class="home-hero">
           <div>
@@ -1046,7 +1031,7 @@ onBeforeUnmount(() => {
                     </span>
                   </div>
                   <span :class="['avatar', 'doc-owner-avatar', slotClass(row.doc.ownerColorIndex)]"
-                    :title="row.doc.ownerName" :aria-label="t('home.ownerAria', { name: row.doc.ownerName })" data-testid="doc-owner-avatar">
+                    :title="localizeSystemName(row.doc.ownerName)" :aria-label="t('home.ownerAria', { name: localizeSystemName(row.doc.ownerName) })" data-testid="doc-owner-avatar">
                     {{ initialsFor(row.doc.ownerName) }}
                   </span>
                   <time class="doc-col-edited tabular" :datetime="row.doc.updatedAt">

@@ -57,9 +57,6 @@ const documentHtml: Plugin = {
         ...[...styles].filter(needsPreload).map((file) =>
           `<link rel="preload" as="style" href="/${file}" crossorigin>`,
         ),
-        ...documentFonts.map((font) =>
-          `<link rel="preload" as="font" type="font/woff2" href="/fonts/${font}" crossorigin>`,
-        ),
       ];
 
       this.emitFile({
