@@ -89,6 +89,30 @@ export function extractDateFromExcerpt(excerpt: string): string | null {
   return extractDateFromText(fieldMatch[1]);
 }
 
+const JOURNAL_WORD_RE = /일지|일기|데일리|회고|(?:^|[^a-z])(?:journal|diary|daily)(?![a-z])/i;
+
+/** A dated title alone is not a journal: "2026.12.15 분기 결산 회의록" is a dated document. */
+export function isJournalDoc(doc: Pick<DocRecord, "title" | "slug" | "tags">): boolean {
+  return hasJournalTag(doc.tags) || JOURNAL_WORD_RE.test(doc.title) || JOURNAL_WORD_RE.test(doc.slug) ||
+    (extractDateFromText(doc.title) !== null && stripDate(doc.title) === "");
+}
+
+function stripDate(title: string): string {
+  let rest = title;
+  for (const regex of [ISO_OR_SEP_DATE_RE, KOREAN_DATE_RE, COMPACT_DATE_RE]) {
+    const match = regex.exec(rest);
+    if (!match) continue;
+    rest = rest.slice(0, match.index) + " " + rest.slice(match.index + match[0].length);
+    break;
+  }
+  return rest.replace(/^[\s\-–—_:·.,()[\]]+|[\s\-–—_:·.,()[\]]+$/g, "");
+}
+
+/** The day cell already shows the date, so its chips leave a date in the title out. */
+export function chipTitle(entry: CalendarDocEntry): string {
+  return (entry.source === "title" && stripDate(entry.doc.title)) || entry.doc.title;
+}
+
 export function hasJournalTag(tags: readonly string[]): boolean {
   return tags.some((tag) => JOURNAL_TAG_SET.has(tag.trim().toLowerCase()));
 }
@@ -104,19 +128,20 @@ export function resolveDocumentDate(
   doc: Pick<DocRecord, "title" | "slug" | "excerpt" | "tags" | "createdAt" | "updatedAt">,
   fallback: CalendarFallbackBasis = "created",
 ): { dateKey: string; source: CalendarDateSource; isExplicitJournal: boolean } | null {
+  const isExplicitJournal = isJournalDoc(doc);
   const fromTitle = extractDateFromText(doc.title);
   if (fromTitle) {
-    return { dateKey: fromTitle, source: "title", isExplicitJournal: true };
+    return { dateKey: fromTitle, source: "title", isExplicitJournal };
   }
 
   const fromSlug = extractDateFromText(doc.slug);
   if (fromSlug) {
-    return { dateKey: fromSlug, source: "slug", isExplicitJournal: true };
+    return { dateKey: fromSlug, source: "slug", isExplicitJournal };
   }
 
   const fromFrontmatter = extractDateFromExcerpt(doc.excerpt);
   if (fromFrontmatter) {
-    return { dateKey: fromFrontmatter, source: "frontmatter", isExplicitJournal: true };
+    return { dateKey: fromFrontmatter, source: "frontmatter", isExplicitJournal };
   }
 
   const primaryIso = fallback === "updated" ? doc.updatedAt : doc.createdAt;
@@ -126,7 +151,7 @@ export function resolveDocumentDate(
     return {
       dateKey: primaryKey,
       source: fallback,
-      isExplicitJournal: hasJournalTag(doc.tags),
+      isExplicitJournal,
     };
   }
 
@@ -135,7 +160,7 @@ export function resolveDocumentDate(
     return {
       dateKey: secondaryKey,
       source: fallback === "updated" ? "created" : "updated",
-      isExplicitJournal: hasJournalTag(doc.tags),
+      isExplicitJournal,
     };
   }
 
@@ -218,44 +243,24 @@ export function shiftMonth(
   return { year: shifted.getFullYear(), month: shifted.getMonth() };
 }
 
+/** Moves a date by whole months and keeps the day, or uses the last day of a shorter month. */
+export function shiftDateKey(dateKey: string, deltaMonths: number): string {
+  const { year, month, day } = parseDateKey(dateKey)!;
+  const next = shiftMonth(year, month, deltaMonths);
+  const lastDay = new Date(next.year, next.month + 1, 0).getDate();
+  return formatDateKey(next.year, next.month, Math.min(day, lastDay));
+}
+
+/** Headings only: guidance written as body text would have to be deleted first. */
 export function buildJournalDraft(
   dateKey: string,
   currentLocale: Locale,
 ): { title: string; tags: string[]; markdown: string } {
-  if (currentLocale === "ko") {
-    return {
-      title: `${dateKey} 일지`,
-      tags: ["일지"],
-      markdown: [
-        "## 오늘의 기록",
-        "",
-        "- 오늘 진행한 내용을 기록하세요.",
-        "",
-        "## 할 일",
-        "",
-        "- [ ] 마무리할 일을 정리하세요.",
-        "",
-        "## 메모",
-        "",
-        "자유롭게 메모를 남겨 보세요.",
-      ].join("\n"),
-    };
-  }
+  const ko = currentLocale === "ko";
+  const [notes, tasks, memo] = ko ? ["오늘의 기록", "할 일", "메모"] : ["Notes", "Tasks", "Reflections"];
   return {
-    title: `${dateKey} Journal`,
-    tags: ["journal"],
-    markdown: [
-      "## Notes",
-      "",
-      "- Capture what you worked on today.",
-      "",
-      "## Tasks",
-      "",
-      "- [ ] Add follow-ups or tasks.",
-      "",
-      "## Reflections",
-      "",
-      "Jot down any thoughts or links.",
-    ].join("\n"),
+    title: ko ? `${dateKey} 일지` : `${dateKey} Journal`,
+    tags: [ko ? "일지" : "journal"],
+    markdown: `## ${notes}\n\n- \n\n## ${tasks}\n\n- [ ] \n\n## ${memo}\n`,
   };
 }

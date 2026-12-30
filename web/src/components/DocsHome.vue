@@ -707,6 +707,21 @@ async function removeTagFromDoc(doc: DocRecord, tagToRemove: string): Promise<vo
   }
 }
 
+const trashedDoc = ref<DocRecord | null>(null);
+let trashedTimer: ReturnType<typeof setTimeout> | undefined;
+
+function showTrashedToast(doc: DocRecord | null): void {
+  clearTimeout(trashedTimer);
+  trashedDoc.value = doc;
+  if (doc) trashedTimer = setTimeout(() => { trashedDoc.value = null; }, 10_000);
+}
+
+async function undoTrash(): Promise<void> {
+  const doc = trashedDoc.value;
+  showTrashedToast(null);
+  if (doc) await handleRestoreDoc(doc);
+}
+
 async function handleTrashDoc(doc: DocRecord): Promise<void> {
   if (!canManageDoc(doc)) {
     return;
@@ -717,6 +732,7 @@ async function handleTrashDoc(doc: DocRecord): Promise<void> {
     if (!isMounted) {
       return;
     }
+    showTrashedToast(doc);
     await loadDocs();
   } catch (err) {
     if (isMounted) {
@@ -791,6 +807,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearRenameBlurDeferral();
+  clearTimeout(trashedTimer);
   isMounted = false;
   unregisterPalette();
   menuQuery.removeEventListener("change", updateActions);
@@ -1152,5 +1169,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </main>
+    <div v-if="trashedDoc" class="suggestion-toast" data-testid="trash-toast">
+      <span role="status">{{ t("home.movedToTrash", { title: trashedDoc.title }) }}</span>
+      <button type="button" class="btn btn-sm" data-testid="btn-undo-trash" @click="undoTrash">{{ t("suggestions.undo") }}</button>
+      <button type="button" class="btn btn-ghost btn-icon" :aria-label="t('common.dismiss')" @click="showTrashedToast(null)"><X :size="14" /></button>
+    </div>
   </div>
 </template>

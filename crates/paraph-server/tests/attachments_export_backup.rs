@@ -370,7 +370,7 @@ async fn exercise(source_url: &str, target_url: &str, portable_url: &str) {
     assert_status(&baseline, 200);
     assert_eq!(
         baseline.header("content-disposition"),
-        Some("attachment; filename=\"portable.md\"")
+        Some("attachment; filename=\"portable.md\"; filename*=UTF-8''Portable%20aardvark.md")
     );
     assert_eq!(baseline.text().trim(), BASELINE);
     let critic = http_req(

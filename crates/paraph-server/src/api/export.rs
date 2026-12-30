@@ -492,6 +492,7 @@ async fn build_download(
         Vec::new()
     };
     let slug = safe_filename(&doc.slug);
+    let title = doc.title.clone();
     let (filename, mime, length, body) = if let Some(permit) = permit {
         let attachments = state
             .store
@@ -543,7 +544,7 @@ async fn build_download(
             (header::CONTENT_TYPE, mime),
             (
                 header::CONTENT_DISPOSITION,
-                &format!("attachment; filename=\"{filename}\""),
+                &content_disposition(&filename, &title, &slug),
             ),
             (header::CONTENT_LENGTH, &length.to_string()),
             (header::CACHE_CONTROL, "private, no-store"),
@@ -551,6 +552,34 @@ async fn build_download(
         body,
     )
         .into_response())
+}
+
+/// Names the download after the document title. `filename` stays ASCII for old clients.
+fn content_disposition(filename: &str, title: &str, slug: &str) -> String {
+    let title: String = title
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .take(100)
+        .collect();
+    let title = title.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let suffix = filename.strip_prefix(slug).unwrap_or_default();
+    let mut header = format!("attachment; filename=\"{filename}\"");
+    if title.is_empty() {
+        return header;
+    }
+    header.push_str("; filename*=UTF-8''");
+    for byte in title.bytes().chain(suffix.bytes()) {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            header.push(char::from(byte));
+        } else {
+            header.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    header
 }
 
 fn zip_body(zip: Zip, permit: OwnedSemaphorePermit) -> Body {
@@ -664,4 +693,22 @@ fn snapshot_frame(frame: &[u8]) -> Option<(u64, Vec<u8>)> {
         return Some((snapshot_epoch, loro_bytes.to_vec()));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::content_disposition;
+
+    #[test]
+    fn downloads_are_named_after_the_title() {
+        assert_eq!(
+            content_disposition("doc-1.critic.md", "주간 a/b", "doc-1"),
+            "attachment; filename=\"doc-1.critic.md\"; \
+             filename*=UTF-8''%EC%A3%BC%EA%B0%84%20a_b.critic.md"
+        );
+        assert_eq!(
+            content_disposition("doc-1.md", " .. ", "doc-1"),
+            "attachment; filename=\"doc-1.md\""
+        );
+    }
 }

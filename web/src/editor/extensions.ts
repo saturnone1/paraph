@@ -58,6 +58,7 @@ import {
 import { h, render } from "vue";
 import AuthorName from "../components/AuthorName.vue";
 import { t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { authorSlotFromId, isAgentActor, slotClass } from "../utils/presentation";
 
 const suggestingModePluginKey = new PluginKey("paraphSuggestingMode");
@@ -751,7 +752,7 @@ const createCursor: CursorPluginOptions["createCursor"] = (peerKey, { user }, vi
   if (isAgentActor(user.id)) {
     render(h(AuthorName, { name: user.name, agent: true }), flag);
   } else {
-    flag.textContent = user.name;
+    flag.textContent = localizeSystemName(user.name);
   }
   cursor.append(flag);
 
@@ -871,7 +872,8 @@ export function createParaphEditorExtensions(
     Bold,
     Italic,
     Strike,
-    Code.extend({ inclusive: false }),
+    // Typing continues the code, as it does for bold. Enter or the toggle ends it.
+    Code.extend({ keepOnSplit: false }),
     CodeBlock.extend({
       marks: "suggestionInsert suggestionDelete",
       addProseMirrorPlugins() {

@@ -8,6 +8,7 @@ import {
   type AdminUserRecord,
 } from "../api/client";
 import { t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { initialsFor, slotClass } from "../utils/presentation";
 
@@ -85,19 +86,19 @@ function toggleAdmin(user: AdminUserRecord) {
   return save(async () => {
     await updateAdminUser(user.id, { isInstanceAdmin: !user.isInstanceAdmin });
     if (user.id === auth.user?.id) await auth.loadMe(true);
-  }, t("admin.adminUpdated", { name: user.displayName }));
+  }, t("admin.adminUpdated", { name: localizeSystemName(user.displayName) }));
 }
 
 function revokeSessions(user: AdminUserRecord) {
   const isSelf = user.id === auth.user?.id;
   const confirmation = isSelf
     ? t("admin.confirmRevokeSelf")
-    : t("admin.confirmRevokeOther", { name: user.displayName });
+    : t("admin.confirmRevokeOther", { name: localizeSystemName(user.displayName) });
   if (!window.confirm(confirmation)) return;
   return save(async () => {
     await revokeAdminUserSessions(user.id);
     if (isSelf) await auth.loadMe(true);
-  }, t("admin.sessionsRevoked", { name: user.displayName }));
+  }, t("admin.sessionsRevoked", { name: localizeSystemName(user.displayName) }));
 }
 </script>
 
@@ -118,7 +119,7 @@ function revokeSessions(user: AdminUserRecord) {
             <td>
               <div class="member-info">
                 <span :class="['avatar', slotClass(user.colorIndex)]" aria-hidden="true">{{ initialsFor(user.displayName) }}</span>
-                <div><strong>{{ user.displayName }}</strong><div class="member-email">{{ user.email }}</div></div>
+                <div><strong>{{ localizeSystemName(user.displayName) }}</strong><div class="member-email">{{ user.email }}</div></div>
               </div>
             </td>
             <td><span class="badge">{{ authLabel(user.authMethod) }}</span></td>
@@ -130,7 +131,7 @@ function revokeSessions(user: AdminUserRecord) {
             <td class="tabular">{{ user.activeSessionCount }}</td>
             <td>
               <button type="button" class="btn btn-sm" role="switch" :aria-checked="user.isInstanceAdmin"
-                :aria-label="t('admin.instanceAdminAria', { name: user.displayName })" :disabled="busy || loading"
+                :aria-label="t('admin.instanceAdminAria', { name: localizeSystemName(user.displayName) })" :disabled="busy || loading"
                 @click="toggleAdmin(user)">{{ user.isInstanceAdmin ? t("common.on") : t("common.off") }}</button>
             </td>
             <td><button type="button" class="btn btn-sm" :disabled="busy || loading || !user.activeSessionCount"

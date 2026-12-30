@@ -15,6 +15,7 @@ import {
   type TeamSummary,
 } from "../api/client";
 import { memberCountLabel, t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { useTeamsStore } from "../stores/teams";
 import { slotClass } from "../utils/presentation";
 
@@ -252,7 +253,7 @@ function removeMember(member: TeamMemberRecord) {
           <label class="admin-field">{{ t("admin.userToAdd") }}
             <select v-model="selectedUserId" class="role-select" :disabled="busy || !matches.length">
               <option value="" disabled>{{ t("admin.selectUser") }}</option>
-              <option v-for="user in matches" :key="user.id" :value="user.id">{{ user.displayName }} ({{ user.email }})</option>
+              <option v-for="user in matches" :key="user.id" :value="user.id">{{ localizeSystemName(user.displayName) }} ({{ user.email }})</option>
             </select>
           </label>
           <button type="submit" class="btn btn-primary" :disabled="busy || memberLoading || !selectedUserId">{{ t("admin.addMember") }}</button>
@@ -260,7 +261,7 @@ function removeMember(member: TeamMemberRecord) {
         <p v-if="!detail.members.length && !memberLoading" class="admin-muted">{{ t("admin.noMembersYet") }}</p>
         <ul class="admin-team-list">
           <li v-for="member in detail.members" :key="member.userId" class="admin-team-row">
-            <div><strong>{{ member.displayName }}</strong><div class="member-email">{{ member.email }}</div></div>
+            <div><strong>{{ localizeSystemName(member.displayName) }}</strong><div class="member-email">{{ member.email }}</div></div>
             <div class="admin-actions">
               <span class="badge">{{ member.source === "oidc" ? "OIDC" : t("admin.manual") }}</span>
               <button v-if="member.source === 'manual'" type="button" class="btn btn-sm admin-danger"

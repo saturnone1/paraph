@@ -30,6 +30,7 @@ import { type EditorInteractionMode, redo, undo } from "loro-prosemirror";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { WasmBlockConversion, WasmNodeAttrs } from "loro-prosemirror";
 import { t } from "../i18n";
+import { normalizeLinkHref } from "../utils/links";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { useDocSessionStore } from "../stores/session";
 
@@ -54,6 +55,9 @@ const emit = defineEmits<{
 }>();
 
 const session = useDocSessionStore();
+const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+const undoShortcut = isApple ? "⌘Z" : "Ctrl+Z";
+const redoShortcut = isApple ? "⇧⌘Z" : "Ctrl+Shift+Z";
 const suggestions = useSuggestionsStore();
 const marks = computed(() => [
   { name: "bold" as const, title: t("toolbar.bold"), icon: Bold },
@@ -131,7 +135,7 @@ watch(
 );
 
 const isDocLocked = computed(
-  () => session.docTrashed || session.accessRevoked || session.accessDenied,
+  () => session.docTrashed || session.accessRevoked || session.accessDenied || session.loadFailure !== null,
 );
 
 const isMutationDisabled = computed(
@@ -205,6 +209,32 @@ function insertDefaultTable(): void {
     .run();
 }
 
+const inTable = computed(() => {
+  void editorTick.value;
+  return !isBlockMutationDisabled.value && Boolean(props.editor?.isActive("table"));
+});
+const tableMenuOpen = ref(false);
+watch(inTable, active => { if (!active) tableMenuOpen.value = false; });
+const tableActions = [
+  { command: "addRowBefore", label: "toolbar.addRowBefore" },
+  { command: "addRowAfter", label: "toolbar.addRowAfter" },
+  { command: "addColumnBefore", label: "toolbar.addColumnBefore" },
+  { command: "addColumnAfter", label: "toolbar.addColumnAfter" },
+  { command: "deleteRow", label: "toolbar.deleteRow" },
+  { command: "deleteColumn", label: "toolbar.deleteColumn" },
+  { command: "deleteTable", label: "toolbar.deleteTable" },
+] as const;
+
+function canEditTable(command: typeof tableActions[number]["command"]): boolean {
+  void editorTick.value;
+  return props.editor?.can()[command]() ?? false;
+}
+
+function editTable(command: typeof tableActions[number]["command"]): void {
+  tableMenuOpen.value = false;
+  if (inTable.value) props.editor?.chain().focus()[command]().run();
+}
+
 const showFormats = computed(() => !props.mobile && !isInlineFormatDisabled.value && !props.selection?.code);
 const selectionLeft = computed(() => {
   const margin = selectionLink.value ? 184 : showFormats.value ? 128 : 54;
@@ -234,7 +264,9 @@ function closeLink() {
 function applyLink(remove = false): void {
   const editor = props.editor;
   if (!editor?.isEditable || isInlineFormatDisabled.value) return;
-  const href = linkAddress.value.trim();
+  const typed = linkAddress.value.trim();
+  // An existing relative destination stays as it is until the user changes it.
+  const href = typed === editor.getAttributes("link")["href"] ? typed : normalizeLinkHref(typed) ?? "";
   if (!remove && (!href || !isSafeLinkHref(href) || !editor.can().setLink({ href }))) {
     linkError.value = true;
     return;
@@ -301,7 +333,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         class="tool-btn"
-        :title="t('toolbar.undo')"
+        :title="t('toolbar.undo', { shortcut: undoShortcut })"
         data-testid="btn-undo"
         :disabled="isBlockMutationDisabled || (!session.canUndo && suggestions.checkpoint?.redo !== false)"
         @mousedown.prevent
@@ -312,7 +344,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         class="tool-btn"
-        :title="t('toolbar.redo')"
+        :title="t('toolbar.redo', { shortcut: redoShortcut })"
         data-testid="btn-redo"
         :disabled="isBlockMutationDisabled || (!session.canRedo && !suggestions.checkpoint?.redo)"
         @mousedown.prevent
@@ -462,6 +494,21 @@ function setBlockStyle(event: Event): void {
       >
         <TableIcon :size="13" />
       </button>
+      <PopoverRoot v-if="inTable" v-model:open="tableMenuOpen">
+        <PopoverTrigger as-child>
+          <button type="button" class="tool-btn table-menu-trigger" data-testid="btn-table-menu" @mousedown.prevent>
+            {{ t("toolbar.editTable") }}
+          </button>
+        </PopoverTrigger>
+        <PopoverPortal>
+          <PopoverContent class="table-menu" :side-offset="6" align="start" :aria-label="t('toolbar.editTable')" @close-auto-focus.prevent>
+            <button v-for="action in tableActions" :key="action.command" type="button" class="btn btn-ghost btn-sm"
+              :data-testid="`table-${action.command}`" :disabled="!canEditTable(action.command)" @click="editTable(action.command)">
+              {{ t(action.label) }}
+            </button>
+          </PopoverContent>
+        </PopoverPortal>
+      </PopoverRoot>
       <button
         class="tool-btn scroll-tools"
         type="button"

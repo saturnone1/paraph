@@ -365,6 +365,11 @@ function expectStringArray(
   return out;
 }
 
+function networkError(cause: unknown): ApiClientError {
+  console.warn("Request failed before a response:", cause);
+  return new ApiClientError(0, "NETWORK_ERROR", t("common.networkError"));
+}
+
 export function parseApiError(raw: unknown, status: number): ApiClientError {
   if (isRecord(raw) && isRecord(raw["error"])) {
     const errObj = raw["error"];
@@ -906,8 +911,7 @@ async function requestEnvelope<T>(
         "code" in err && err.code === "SECURE_COOKIE_REJECTED") {
       throw new ApiClientError(0, err.code, HTTPS_REQUIRED);
     }
-    const detail = err instanceof Error ? err.message : String(err);
-    throw new ApiClientError(0, "NETWORK_ERROR", `Network error: ${detail}`);
+    throw networkError(err);
   }
 
   let body: unknown = null;
@@ -2659,8 +2663,7 @@ export async function uploadAttachment(docId: string, file: File): Promise<Uploa
       body: file,
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ApiClientError(0, "NETWORK_ERROR", `Network error: ${detail}`);
+    throw networkError(error);
   }
 
   const raw: unknown = await response.json().catch(() => null);

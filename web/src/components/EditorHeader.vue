@@ -96,7 +96,7 @@ async function handleSignOut(): Promise<void> {
 }
 
 const statusBadgeClass = computed(() => {
-  if (session.accessRevoked || session.accessDenied) {
+  if (session.accessRevoked || session.accessDenied || session.loadFailure) {
     return "badge badge-danger";
   }
   switch (session.connectionStatus) {
@@ -117,6 +117,7 @@ const statusLabel = computed(() => {
   if (session.accessDenied) {
     return t("status.accessDenied");
   }
+  if (session.loadFailure) return t("status.notLoaded");
   switch (session.connectionStatus) {
     case "connected":
       return t("status.live");
@@ -279,6 +280,7 @@ const statusLabel = computed(() => {
             <span v-if="useUtilityMenu">{{ outlineOpen ? t("editor.hideOutline") : t("editor.documentOutline") }}</span>
           </button>
           <button
+            v-if="auth.devOpenAccess || session.simulateOffline"
             type="button"
             :class="['btn', 'btn-ghost', 'btn-icon', 'header-action', session.simulateOffline ? 'btn-active-warn' : '']"
             data-testid="toggle-offline"

@@ -70,12 +70,12 @@ async function follow(item: NotificationItem) {
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent class="notification-inbox" align="end" :side-offset="8" :collision-padding="12" :aria-label="t('notifications.title')">
-        <header class="inbox-header">
+        <div class="inbox-header">
           <h2>{{ t("notifications.title") }}</h2>
           <button type="button" class="btn btn-ghost btn-sm" :disabled="!inbox.unreadCount || inbox.marking" @click="markAll">
             {{ t("notifications.markAllRead") }}
           </button>
-        </header>
+        </div>
         <div class="inbox-filter" role="group" :aria-label="t('notifications.filterAria')">
           <button class="btn btn-ghost btn-sm" type="button" :aria-pressed="!inbox.unreadOnly" @click="inbox.setFilter(false)">{{ t("common.all") }}</button>
           <button class="btn btn-ghost btn-sm" type="button" :aria-pressed="inbox.unreadOnly" @click="inbox.setFilter(true)">{{ t("notifications.unread") }}</button>

@@ -141,6 +141,21 @@ async fn exercise(url: &str, restore: &str) {
         json!({"name":"Test Team","oidcGroupName":"staff"})
     );
     assert_eq!(team["slug"], "test-team");
+    let mut slugs = std::collections::HashSet::new();
+    for (name, prefix) in [
+        ("디자인 팀", "team-"),
+        ("디자인 팀", "team-"),
+        ("개발팀 2", "2-"),
+        ("기획팀 2", "2-"),
+    ] {
+        let created = api!("POST", create, &admin, 201, json!({ "name": name }));
+        assert_eq!(created["name"], name);
+        let slug = created["slug"].as_str().unwrap().to_owned();
+        assert!(slug.starts_with(prefix) && slug.len() == prefix.len() + 8);
+        assert!(slugs.insert(slug), "generated slugs must be unique");
+        let id = created["id"].as_str().unwrap();
+        api!("DELETE", format!("{create}/{id}"), &admin, 200);
+    }
     let team = team["id"].as_str().unwrap();
     let path = format!("{create}/{team}");
     for (input, code) in [

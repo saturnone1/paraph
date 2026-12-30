@@ -81,6 +81,23 @@ fn like_pattern(query: &str) -> String {
     format!("%{escaped}%")
 }
 
+/// Slugs are ASCII. A name such as "디자인 팀" keeps little or nothing of itself, so part of the
+/// team ID makes the slug valid and unique.
+fn default_slug(name: &str, id: Uuid) -> String {
+    let ascii = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase();
+    if !ascii.is_empty() && !name.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
+        return ascii;
+    }
+    let base = if ascii.is_empty() { "team" } else { &ascii };
+    let hex = id.simple().to_string();
+    format!("{base}-{}", &hex[hex.len() - 8..])
+}
+
 fn team_error(err: sqlx::Error) -> ServerError {
     if let Some(db) = err.as_database_error() {
         if db.is_unique_violation() {
@@ -168,21 +185,17 @@ impl DbStore {
                 "colorIndex must be between 0 and 7",
             ));
         }
+        let new_team = Uuid::now_v7();
         let mut slug = input
             .slug
             .as_deref()
             .map(super::validate_slug)
             .transpose()?;
         if slug.is_none() && team.is_none() {
-            let raw = name
-                .as_deref()
-                .unwrap_or_default()
-                .split(|c: char| !c.is_ascii_alphanumeric())
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join("-")
-                .to_ascii_lowercase();
-            slug = Some(super::validate_slug(&raw)?);
+            slug = Some(super::validate_slug(&default_slug(
+                name.as_deref().unwrap_or_default(),
+                new_team,
+            ))?);
         }
         let set_group = input.oidc_group_name.is_some();
         let group = input
@@ -200,7 +213,7 @@ impl DbStore {
                 }
                 Ok(team)
             } else {
-                let team = Uuid::now_v7();
+                let team = new_team;
                 sqlx::query("INSERT INTO teams(id,name,slug,description,color_index,oidc_group_name,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)")
                     .bind(id(team)).bind(name).bind(slug).bind(input.description.unwrap_or_default()).bind(input.color_index.unwrap_or_default()).bind(group).bind(id(actor)).execute(pool).await.map_err(team_error)?;
                 Ok(team)

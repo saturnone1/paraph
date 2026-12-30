@@ -990,9 +990,9 @@ impl PgStore {
         if let Some(tsq) = pg_fts_query.as_deref() {
             list_qb.push(" ORDER BY ts_rank(d.search_tsv, to_tsquery('english', ");
             list_qb.push_bind(tsq);
-            list_qb.push(")) DESC, d.updated_at DESC ");
+            list_qb.push(")) DESC, d.updated_at DESC, d.id DESC ");
         } else {
-            list_qb.push(" ORDER BY d.updated_at DESC ");
+            list_qb.push(" ORDER BY d.updated_at DESC, d.id DESC ");
         }
         list_qb.push(" LIMIT ");
         list_qb.push_bind(limit);

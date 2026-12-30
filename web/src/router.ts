@@ -59,6 +59,11 @@ export const router = createRouter({
         return import("./components/ParaphEditor.vue");
       },
     },
+    {
+      path: "/:path(.*)*",
+      name: "not-found",
+      component: () => import("./components/NotFoundView.vue"),
+    },
   ],
 });
 

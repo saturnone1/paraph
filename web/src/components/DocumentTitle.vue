@@ -11,6 +11,7 @@ const isEditingTitle = ref<boolean>(false);
 const titleDraft = ref<string>("");
 const titleError = ref<string | null>(null);
 const titleInputRef = ref<HTMLInputElement | null>(null);
+const titleButtonRef = ref<HTMLButtonElement | null>(null);
 let titleCancelled = false;
 let titleSaving = false;
 let isMounted = true;
@@ -124,6 +125,12 @@ function handleTitleBlur(): void {
   void commitTitleEdit();
 }
 
+async function restoreTitleFocus(finish: () => unknown): Promise<void> {
+  void finish();
+  await nextTick();
+  if (document.activeElement === document.body) titleButtonRef.value?.focus();
+}
+
 async function commitTitleEdit(): Promise<void> {
   clearBlurDeferral();
   if (titleCancelled || titleSaving || !isEditingTitle.value) {
@@ -177,12 +184,13 @@ async function commitTitleEdit(): Promise<void> {
       :data-testid="inPage ? undefined : 'editor-doc-title-input'"
       maxlength="200"
       :aria-label="t('editor.docTitleAria')"
-      @keydown.enter.prevent="commitTitleEdit"
-      @keydown.escape.prevent="cancelTitleEdit"
+      @keydown.enter.prevent="restoreTitleFocus(commitTitleEdit)"
+      @keydown.escape.prevent="restoreTitleFocus(cancelTitleEdit)"
       @blur="handleTitleBlur"
     />
     <button
       v-else-if="canRenameTitle"
+      ref="titleButtonRef"
       type="button"
       class="doc-slug-title doc-title-btn"
       :data-testid="inPage ? undefined : 'editor-doc-title'"

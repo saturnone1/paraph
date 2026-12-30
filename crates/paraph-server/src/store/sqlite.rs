@@ -1099,9 +1099,9 @@ impl SqliteStore {
             user_id_str.as_deref(),
         );
         if fts_expr.is_some() {
-            list_qb.push(" ORDER BY bm25(docs_fts, 2.0, 1.0) ASC, d.updated_at DESC ");
+            list_qb.push(" ORDER BY bm25(docs_fts, 2.0, 1.0) ASC, d.updated_at DESC, d.id DESC ");
         } else {
-            list_qb.push(" ORDER BY d.updated_at DESC ");
+            list_qb.push(" ORDER BY d.updated_at DESC, d.id DESC ");
         }
         list_qb.push(" LIMIT ");
         list_qb.push_bind(limit);

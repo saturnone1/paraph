@@ -65,6 +65,9 @@ test("server API errors and WASM messages localize to Korean", () => {
   expect(localizeApiError("DOC_TRASHED", 410, "Document is in trash")).toContain("휴지통");
   expect(localizeApiError("UNKNOWN_CODE", 500, "boom")).toBe("서버 오류가 발생했습니다 (HTTP 500).");
 
+  expect(localizeApiError("INVALID_SLUG", 400, "slug must be 1..=128 characters")).toContain("슬러그");
+  expect(localizeApiError("NEW_CODE", 400, "raw English")).toBe("요청을 처리할 수 없습니다 (NEW_CODE).");
+
   expect(localizeSuggestionSummary('Replace: "old" -> "new"', "replace")).toEqual({
     label: "교체:",
     deleted: '"old"',

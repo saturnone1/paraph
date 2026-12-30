@@ -28,22 +28,21 @@ import { useTeamsStore } from "../stores/teams";
 import {
   buildJournalDraft,
   buildMonthGrid,
+  chipTitle,
   groupDocsByDate,
   localDateKeyFromDate,
   parseDateKey,
-  shiftMonth,
+  shiftDateKey,
   type CalendarDateSource,
   type CalendarDayCell,
   type CalendarDocEntry,
   type CalendarFallbackBasis,
   type CalendarFilterMode,
 } from "../utils/calendar";
+import { CALENDAR_PAGE_SIZE, loadCalendarDocs, type CalendarLoad } from "../utils/calendar-docs";
 import { formatRelativeTime, initialsFor, slotClass } from "../utils/presentation";
 import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
 import NotificationsBell from "./NotificationsBell.vue";
-
-const PAGE_SIZE = 100;
-const MAX_DOCS = 1000;
 
 const route = useRoute();
 const router = useRouter();
@@ -52,32 +51,35 @@ const session = useDocSessionStore();
 const teams = useTeamsStore();
 const palette = usePaletteStore();
 
-const todayKey = localDateKeyFromDate(new Date());
-const initialParsed = (() => {
-  const raw = typeof route.query.date === "string" ? parseDateKey(route.query.date) : null;
-  if (raw) return raw;
-  return parseDateKey(todayKey)!;
-})();
+const todayKey = ref(localDateKeyFromDate(new Date()));
 
-const viewYear = ref(initialParsed.year);
-const viewMonth = ref(initialParsed.month);
-const selectedDateKey = ref(
-  typeof route.query.date === "string" && parseDateKey(route.query.date)
-    ? route.query.date
-    : todayKey,
-);
+function queryDate(): string | null {
+  const raw = route.query.date;
+  return typeof raw === "string" && parseDateKey(raw) ? raw : null;
+}
+
+// The month shown always comes from the selected day, so a new journal can never land outside it.
+const selectedDateKey = ref(queryDate() ?? todayKey.value);
+const viewYear = computed(() => parseDateKey(selectedDateKey.value)!.year);
+const viewMonth = computed(() => parseDateKey(selectedDateKey.value)!.month);
 
 const filterMode = ref<CalendarFilterMode>("all");
 const fallbackBasis = ref<CalendarFallbackBasis>("created");
 const selectedSpace = ref<string>("all");
 
 const gridRef = ref<HTMLElement | null>(null);
+const panelHeadRef = ref<HTMLElement | null>(null);
 const docs = ref<DocRecord[]>([]);
+const total = ref(0);
+const incomplete = ref(false);
 const loading = ref(true);
 const creating = ref(false);
 const errorMessage = ref<string | null>(null);
 let isMounted = true;
 let loadSeq = 0;
+let currentLoad: Promise<void> | undefined;
+let urlTimer: ReturnType<typeof setTimeout> | undefined;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 
 const weekdays = computed(() => [
   { key: "sun", label: t("calendar.weekdaySun"), weekend: "sun" as const },
@@ -137,7 +139,7 @@ const docsByDate = computed(() =>
 );
 
 const monthCells = computed<CalendarDayCell[]>(() =>
-  buildMonthGrid(viewYear.value, viewMonth.value, todayKey),
+  buildMonthGrid(viewYear.value, viewMonth.value, todayKey.value),
 );
 
 const monthWeeks = computed<CalendarDayCell[][]>(() => {
@@ -203,31 +205,49 @@ function dayAriaLabel(cell: CalendarDayCell): string {
 }
 
 function moveMonth(delta: number): void {
-  const next = shiftMonth(viewYear.value, viewMonth.value, delta);
-  viewYear.value = next.year;
-  viewMonth.value = next.month;
+  const next = shiftDateKey(selectedDateKey.value, delta);
+  selectedDateKey.value = next.slice(0, 7) === todayKey.value.slice(0, 7) ? todayKey.value : next;
 }
 
 function goToToday(): void {
-  const parsed = parseDateKey(todayKey)!;
-  viewYear.value = parsed.year;
-  viewMonth.value = parsed.month;
-  selectedDateKey.value = todayKey;
+  selectedDateKey.value = todayKey.value;
 }
 
 function selectDay(cell: CalendarDayCell): void {
   selectedDateKey.value = cell.dateKey;
-  if (!cell.inCurrentMonth) {
-    viewYear.value = cell.year;
-    viewMonth.value = cell.month;
-  }
+  // On narrow screens the panel is below the grid. Bring its heading into view.
+  void nextTick(() => panelHeadRef.value?.scrollIntoView({
+    block: "nearest",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+  }));
+}
+
+// Back from a document returns to the day it was opened from.
+async function syncUrl(): Promise<void> {
+  clearTimeout(urlTimer);
+  if (route.name !== "calendar" || queryDate() === selectedDateKey.value) return;
+  await router.replace({ query: { ...route.query, date: selectedDateKey.value }, hash: route.hash });
+}
+
+watch(selectedDateKey, () => {
+  clearTimeout(urlTimer);
+  urlTimer = setTimeout(syncUrl, 150);
+});
+watch(() => route.query.date, () => {
+  const date = route.name === "calendar" ? queryDate() : null;
+  if (date) selectedDateKey.value = date;
+});
+
+function updateToday(): void {
+  const next = localDateKeyFromDate(new Date());
+  if (next === todayKey.value) return;
+  if (selectedDateKey.value === todayKey.value) selectedDateKey.value = next;
+  todayKey.value = next;
 }
 
 async function moveFocusToDate(target: Date): Promise<void> {
   const nextKey = localDateKeyFromDate(target);
   selectedDateKey.value = nextKey;
-  viewYear.value = target.getFullYear();
-  viewMonth.value = target.getMonth();
   await nextTick();
   gridRef.value?.querySelector<HTMLButtonElement>(`button[data-date="${nextKey}"]`)?.focus();
 }
@@ -254,16 +274,10 @@ function handleDayKeydown(event: KeyboardEvent, cell: CalendarDayCell): void {
     case "End":
       target = new Date(current.getFullYear(), current.getMonth(), current.getDate() + (6 - current.getDay()));
       break;
-    case "PageUp": {
-      const prev = shiftMonth(cell.year, cell.month, -1);
-      const maxDay = new Date(prev.year, prev.month + 1, 0).getDate();
-      target = new Date(prev.year, prev.month, Math.min(cell.day, maxDay));
-      break;
-    }
+    case "PageUp":
     case "PageDown": {
-      const next = shiftMonth(cell.year, cell.month, 1);
-      const maxDay = new Date(next.year, next.month + 1, 0).getDate();
-      target = new Date(next.year, next.month, Math.min(cell.day, maxDay));
+      const next = parseDateKey(shiftDateKey(cell.dateKey, event.key === "PageUp" ? -1 : 1))!;
+      target = new Date(next.year, next.month, next.day);
       break;
     }
     default:
@@ -273,15 +287,40 @@ function handleDayKeydown(event: KeyboardEvent, cell: CalendarDayCell): void {
   void moveFocusToDate(target);
 }
 
-function openDocument(slug: string): void {
-  void router.push({ name: "document", params: { slug } });
+async function openDocument(slug: string, state?: { focusEditor: string }): Promise<void> {
+  await syncUrl();
+  await router.push({ name: "document", params: { slug }, state });
 }
 
-async function createJournalForDate(dateKey: string): Promise<void> {
+function findJournal(dateKey: string): DocRecord | undefined {
+  const titles = [buildJournalDraft(dateKey, "ko").title, buildJournalDraft(dateKey, "en").title];
+  return filteredDocs.value.find((doc) =>
+    doc.trashedAt === null && titles.includes(doc.title.trim()) &&
+    (!auth.user || doc.ownerId === auth.user.id));
+}
+
+function journalLabel(dateKey: string, create: string): string {
+  if (creating.value) return t("calendar.creatingJournal");
+  return findJournal(dateKey) ? t("calendar.openJournal") : create;
+}
+
+async function openJournalForDate(dateKey: string): Promise<void> {
   if (creating.value) return;
   creating.value = true;
   errorMessage.value = null;
   try {
+    // Another tab may have created the journal. New documents are on the first page.
+    await currentLoad;
+    const recent = await listDocs({ status: "all", limit: CALENDAR_PAGE_SIZE });
+    const known = new Map(docs.value.map((doc) => [doc.id, doc]));
+    for (const doc of recent.items) known.set(doc.id, doc);
+    docs.value = [...known.values()];
+    const existing = findJournal(dateKey);
+    if (!isMounted) return;
+    if (existing) {
+      await openDocument(existing.slug);
+      return;
+    }
     const draft = buildJournalDraft(dateKey, locale.value);
     const created = await createDoc({
       title: draft.title,
@@ -293,62 +332,55 @@ async function createJournalForDate(dateKey: string): Promise<void> {
     } catch {
       // Even if initial template seeding fails, still open the newly created dated journal.
     }
-    if (isMounted) {
-      await router.push({
-        name: "document",
-        params: { slug: created.slug },
-        state: { focusEditor: true },
-      });
-    }
+    if (isMounted) await openDocument(created.slug, { focusEditor: "firstEmpty" });
   } catch (err) {
-    if (isMounted) {
-      errorMessage.value =
-        err instanceof ApiClientError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : t("calendar.createFailed");
-    }
+    if (isMounted) errorMessage.value = err instanceof Error ? err.message : t("calendar.createFailed");
   } finally {
     if (isMounted) creating.value = false;
   }
 }
 
-function createJournalForSelectedDate(): Promise<void> {
-  return createJournalForDate(selectedDateKey.value);
+function openJournalForSelectedDate(): Promise<void> {
+  return openJournalForDate(selectedDateKey.value);
 }
 
-async function loadAllDocs(): Promise<void> {
+function applyLoad(load: CalendarLoad): void {
+  docs.value = load.docs;
+  total.value = load.total;
+}
+
+function loadAllDocs(): Promise<void> {
+  currentLoad = runLoad();
+  return currentLoad;
+}
+
+async function runLoad(): Promise<void> {
   const seq = ++loadSeq;
+  const isCurrent = () => isMounted && seq === loadSeq;
   loading.value = true;
+  incomplete.value = false;
   errorMessage.value = null;
+  // A refresh keeps showing the previous documents until the new ones are complete.
+  const showProgress = docs.value.length === 0;
   try {
-    const collected = new Map<string, DocRecord>();
-    for (let offset = 0; offset < MAX_DOCS; offset += PAGE_SIZE) {
-      const page = await listDocs({ status: "all", limit: PAGE_SIZE, offset });
-      if (!isMounted || seq !== loadSeq) return;
-      for (const item of page.items) {
-        if (item.trashedAt === null) collected.set(item.id, item);
-      }
-      if (offset + PAGE_SIZE >= page.total || page.items.length === 0) break;
-    }
-    if (!isMounted || seq !== loadSeq) return;
-    docs.value = [...collected.values()];
+    const load = await loadCalendarDocs(
+      (offset) => listDocs({ status: "all", limit: CALENDAR_PAGE_SIZE, offset }),
+      { isCurrent, onProgress: (partial) => { if (showProgress) applyLoad(partial); } },
+    );
+    if (!load) return;
+    applyLoad(load);
+    incomplete.value = !load.complete;
   } catch (err) {
-    if (!isMounted || seq !== loadSeq) return;
+    if (!isCurrent()) return;
     if (err instanceof ApiClientError && err.status === 401) {
       auth.invalidate();
       await router.replace({ name: "login", query: { next: route.fullPath } });
       return;
     }
-    errorMessage.value =
-      err instanceof ApiClientError
-        ? err.message
-        : err instanceof Error
-          ? err.message
-          : t("calendar.loadFailed");
+    incomplete.value = docs.value.length > 0 && docs.value.length < total.value;
+    errorMessage.value = err instanceof Error ? err.message : t("calendar.loadFailed");
   } finally {
-    if (isMounted && seq === loadSeq) loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
 
@@ -357,7 +389,7 @@ const unregisterPalette = palette.registerActions(() => [
     id: "calendar-new-journal",
     label: `${t("calendar.newJournal")} (${selectedDateKey.value})`,
     icon: FilePlus2,
-    run: createJournalForSelectedDate,
+    run: openJournalForSelectedDate,
   },
   {
     id: "calendar-today",
@@ -375,6 +407,8 @@ onMounted(() => {
   document.title = t("calendar.pageTitle");
   session.setTheme(session.theme);
   void loadAllDocs();
+  clockTimer = setInterval(updateToday, 60_000);
+  document.addEventListener("visibilitychange", updateToday);
   if (auth.authenticated && teams.mine.length === 0) {
     void teams.refresh().catch(() => undefined);
   }
@@ -382,6 +416,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isMounted = false;
+  clearTimeout(urlTimer);
+  clearInterval(clockTimer);
+  document.removeEventListener("visibilitychange", updateToday);
   unregisterPalette();
 });
 </script>
@@ -443,16 +480,21 @@ onBeforeUnmount(() => {
               class="btn"
               data-testid="calendar-header-today-journal"
               :disabled="creating"
-              @click="createJournalForDate(todayKey)"
+              @click="openJournalForDate(todayKey)"
             >
               <FilePlus2 :size="14" />
-              <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.todayJournal") }}</span>
+              <span>{{ journalLabel(todayKey, t("calendar.todayJournal")) }}</span>
             </button>
           </div>
         </div>
 
         <div v-if="errorMessage" class="docs-error-banner" role="alert" data-testid="calendar-error">
           <span>{{ errorMessage }}</span>
+          <button type="button" class="btn btn-sm" @click="loadAllDocs">{{ t("common.retry") }}</button>
+        </div>
+
+        <div v-if="incomplete && !loading" class="docs-error-banner" role="status" data-testid="calendar-incomplete">
+          <span>{{ t("calendar.incomplete", { loaded: docs.length, total }) }}</span>
           <button type="button" class="btn btn-sm" @click="loadAllDocs">{{ t("common.retry") }}</button>
         </div>
 
@@ -488,7 +530,9 @@ onBeforeUnmount(() => {
               {{ t("calendar.today") }}
             </button>
             <span class="calendar-month-stats tabular">
-              {{ t("calendar.monthSummary", { docs: monthStats.docs, days: monthStats.days }) }}
+              {{ loading && docs.length < total
+                ? t("calendar.loadingProgress", { loaded: docs.length, total })
+                : t("calendar.monthSummary", { docs: monthStats.docs, days: monthStats.days }) }}
             </span>
           </div>
 
@@ -621,7 +665,7 @@ onBeforeUnmount(() => {
                         class="calendar-day-preview"
                         :class="{ 'is-journal': entry.isExplicitJournal }"
                       >
-                        {{ entry.doc.title }}
+                        {{ chipTitle(entry) }}
                       </span>
                       <span
                         v-if="entriesForCell(cell.dateKey).length > 2"
@@ -652,7 +696,7 @@ onBeforeUnmount(() => {
             :aria-label="t('calendar.dayPanelAria')"
             data-testid="calendar-day-panel"
           >
-            <header class="calendar-day-panel-head">
+            <header ref="panelHeadRef" class="calendar-day-panel-head">
               <div>
                 <div class="calendar-selected-title-row">
                   <h2 data-testid="calendar-selected-heading">{{ selectedDateHeading }}</h2>
@@ -673,10 +717,10 @@ onBeforeUnmount(() => {
                 class="btn btn-primary btn-sm"
                 data-testid="calendar-new-journal-btn"
                 :disabled="creating"
-                @click="createJournalForSelectedDate"
+                @click="openJournalForSelectedDate"
               >
                 <FilePlus2 :size="13" />
-                <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournal") }}</span>
+                <span>{{ journalLabel(selectedDateKey, t("calendar.newJournal")) }}</span>
               </button>
             </header>
 
@@ -739,10 +783,10 @@ onBeforeUnmount(() => {
                 class="btn btn-primary"
                 data-testid="calendar-empty-new-journal-btn"
                 :disabled="creating"
-                @click="createJournalForSelectedDate"
+                @click="openJournalForSelectedDate"
               >
                 <FilePlus2 :size="14" />
-                <span>{{ creating ? t("calendar.creatingJournal") : t("calendar.newJournalForDate", { date: selectedShortDate }) }}</span>
+                <span>{{ journalLabel(selectedDateKey, t("calendar.newJournalForDate", { date: selectedShortDate })) }}</span>
               </button>
             </div>
           </aside>

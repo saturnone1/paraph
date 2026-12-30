@@ -101,6 +101,7 @@ export const useDocSessionStore = defineStore("docSession", () => {
   const accessRevoked = ref<boolean>(false);
   const accessRevokedReason = ref<string>("");
   const accessDenied = ref<boolean>(false);
+  const loadFailure = ref<"notFound" | "error" | null>(null);
   const ephemeralKey = ref<string>("");
   const actorKey = ref<string>("");
   const displayName = ref<string>(t("common.collaborator"));
@@ -163,6 +164,7 @@ export const useDocSessionStore = defineStore("docSession", () => {
     accessRevoked.value = false;
     accessRevokedReason.value = "";
     accessDenied.value = false;
+    loadFailure.value = null;
   }
 
   function applyDocRecord(record: DocRecord): void {
@@ -196,6 +198,7 @@ export const useDocSessionStore = defineStore("docSession", () => {
     accessRevoked.value = false;
     accessRevokedReason.value = "";
     accessDenied.value = false;
+    loadFailure.value = null;
     ephemeralKey.value = "";
     actorKey.value = "";
     displayName.value = t("common.collaborator");
@@ -230,6 +233,7 @@ export const useDocSessionStore = defineStore("docSession", () => {
     accessRevoked,
     accessRevokedReason,
     accessDenied,
+    loadFailure,
     ephemeralKey,
     actorKey,
     displayName,

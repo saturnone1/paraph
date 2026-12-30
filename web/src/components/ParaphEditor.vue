@@ -258,6 +258,8 @@ let activeSuggestController: SuggestModeController | null = null;
 let metadataRequestToken = 0;
 let metadataInFlightToken: number | null = null;
 let focusOnHydration = false;
+let focusFirstEmpty = false;
+let focusFrame = 0;
 let mountSequence = 0;
 let isUnmounted = false;
 let approvalRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -310,7 +312,7 @@ function parseColorIndex(raw: unknown, fallbackName: string): number {
 }
 
 function isSessionLocked(): boolean {
-  return session.syncError?.code === "DEMO_BUSY" || session.docTrashed || session.accessRevoked || session.accessDenied || epochConflict.value !== null;
+  return session.syncError?.code === "DEMO_BUSY" || session.docTrashed || session.accessRevoked || session.accessDenied || session.loadFailure !== null || epochConflict.value !== null;
 }
 
 function refreshUndoRedoFlags(ed: { state: EditorState }): void {
@@ -373,7 +375,9 @@ interface ResetSeed {
 async function mountDocumentSession(resetSeed?: ResetSeed): Promise<void> {
   teardownSession(!resetSeed);
   const seq = ++mountSequence;
-  focusOnHydration = window.history.state?.focusEditor === true;
+  const focusRequest: unknown = window.history.state?.focusEditor;
+  focusOnHydration = focusRequest === true || focusRequest === "firstEmpty";
+  focusFirstEmpty = focusRequest === "firstEmpty";
   if (focusOnHydration) {
     window.history.replaceState({ ...window.history.state, focusEditor: false }, "");
   }
@@ -500,10 +504,11 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
           return;
         }
       }
-      session.accessDenied = true;
+      session.loadFailure = err instanceof ApiClientError && err.status === 404 ? "notFound" : "error";
       session.role = "view";
       session.mode = "viewing";
       session.connectionStatus = "offline";
+      document.title = `${t(session.loadFailure === "notFound" ? "editor.docNotFound" : "editor.docLoadFailed")} · Paraph`;
       syncEditorEditable();
       return;
     }
@@ -976,11 +981,45 @@ watch(
   { flush: "post" },
 );
 
-watch([editorRef, () => session.isHydrated], ([editor, hydrated]) => {
-  if (!focusOnHydration || !editor || !hydrated) return;
-  focusOnHydration = false;
-  if (editor.isEditable && document.activeElement === document.body) editor.view.focus();
-}, { flush: "post" });
+// The document can hydrate before EditorContent mounts the view. Until then the editor reports itself
+// as not editable, so keep the request until focus lands or the user moves it elsewhere.
+function focusWhenReady() {
+  cancelAnimationFrame(focusFrame);
+  if (!focusOnHydration || isUnmounted) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && active.id !== "main-content") {
+    focusOnHydration = false;
+    return;
+  }
+  const editor = editorRef.value;
+  if (!editor || !session.isHydrated || sourceMode.value === "readOnly" || markdown.value) return;
+  if (editor.isEditable && editor.view.dom.isConnected) {
+    if (focusFirstEmpty) {
+      let empty: number | undefined;
+      editor.state.doc.descendants((node, pos) => {
+        if (empty === undefined && node.isTextblock && node.content.size === 0) empty = pos + 1;
+        return empty === undefined;
+      });
+      if (empty !== undefined) editor.commands.setTextSelection(empty);
+      focusFirstEmpty = false;
+    }
+    editor.view.focus();
+    if (editor.view.hasFocus()) {
+      focusOnHydration = false;
+      return;
+    }
+  }
+  focusFrame = requestAnimationFrame(focusWhenReady);
+}
+watch([editorRef, () => session.isHydrated, sourceMode], focusWhenReady, { flush: "post" });
+
+const emptyHint = computed(() => {
+  const doc = outlineDoc.value;
+  if (!doc || !session.isHydrated || sourceMode.value !== "edit") return undefined;
+  const first = doc.firstChild;
+  return doc.childCount === 1 && first?.type.name === "paragraph" && first.content.size === 0
+    ? t("editor.emptyHint") : undefined;
+});
 
 function focusEmptySheet() {
   const editor = editorRef.value;
@@ -1187,6 +1226,12 @@ const unregisterPalette = palette.registerActions(() => {
 
 function handleEditorKeydown(event: KeyboardEvent): void {
   const target = event.target instanceof Element ? event.target : null;
+  if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && comments.drawerOpen &&
+      target?.closest(".resolved-drawer, [data-testid='open-comment-history']") && !target.closest("input, textarea")) {
+    comments.drawerOpen = false;
+    document.querySelector<HTMLElement>("[data-testid='open-comment-history']")?.focus();
+    return;
+  }
   if (event.key === "Escape" && selection.value && !target?.closest(".selection-toolbar, input, textarea, dialog")) {
     editorComments.dismissSelection();
   }
@@ -1245,6 +1290,8 @@ async function confirmLeave(): Promise<boolean> {
 }
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
+  // Hand a recent Markdown keystroke to the document instead of leaving it in the source draft.
+  if (sourceMode.value === "edit") source.value?.finishEditing();
   if (!hasDraft()) return;
   event.preventDefault();
   event.returnValue = true;
@@ -1283,6 +1330,7 @@ onBeforeUnmount(() => {
   compactHeaderQuery?.removeEventListener("change", updateCompactHeader);
   unregisterPalette();
   isUnmounted = true;
+  cancelAnimationFrame(focusFrame);
   mountSequence += 1;
   window.removeEventListener("keydown", handleEditorKeydown, true);
   teardownSession();
@@ -1366,6 +1414,14 @@ onBeforeUnmount(() => {
       </RouterLink>
     </div>
 
+    <div v-if="session.loadFailure" class="doc-trashed-banner" role="alert" data-testid="doc-load-failure">
+      <span>{{ session.loadFailure === "notFound" ? t("editor.docNotFound") : t("editor.docLoadFailed") }}</span>
+      <button v-if="session.loadFailure === 'error'" type="button" class="btn" data-testid="btn-retry-load" @click="mountDocumentSession()">
+        {{ t("common.retry") }}
+      </button>
+      <RouterLink to="/" class="btn">{{ t("common.backToDocuments") }}</RouterLink>
+    </div>
+
     <span hidden data-testid="wasm-status">{{ session.wasmReady ? `v${session.wasmVersion}` : "loading" }}</span>
 
     <section v-if="!epochConflict" class="editor-toolbar-region" :aria-label="t('toolbar.formattingAria')">
@@ -1393,6 +1449,7 @@ onBeforeUnmount(() => {
     </div>
     <ReviewBar v-if="!epochConflict" @focus="focusMarginCard($event, true)" @undo="undoReview" />
     <main id="main-content" tabindex="-1" class="editor-workspace" :class="{ 'with-drawer': comments.drawerOpen }">
+      <h1 v-if="markdown" class="sr-only">{{ session.docTitle || session.docId }}</h1>
       <DocumentSidebar v-if="docsSpace && docsOpen && !isSessionLocked()" :key="docsSpace.teamId ?? 'personal'"
         :team-id="docsSpace.teamId" :name="docsSpace.name" @close="toggleDocs" />
       <RawMarkdownEditor
@@ -1434,7 +1491,7 @@ onBeforeUnmount(() => {
               data-testid="editor-canvas"
               @click="handleCanvasClick"
             >
-              <EditorContent :editor="editorRef" />
+              <EditorContent :editor="editorRef" :data-empty-hint="emptyHint" />
               <BlockControls v-if="collabClient && editorRef && editorCanvas && !markdown && sourceMode === 'edit' && !slashMenu && !wikiMenu"
                 :editor="editorRef" :canvas="editorCanvas" :presence="collabClient.ephemeralStore" />
             </div>

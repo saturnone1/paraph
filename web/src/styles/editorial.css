@@ -1044,6 +1044,35 @@ body,
   font-variant-ligatures: none;
 }
 
+[data-empty-hint] { position: relative; }
+
+[data-empty-hint]::before {
+  content: attr(data-empty-hint);
+  position: absolute;
+  color: var(--ink-tertiary);
+  pointer-events: none;
+}
+
+.table-menu {
+  z-index: 35;
+  min-width: 156px;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.table-menu .btn { justify-content: flex-start; }
+
+.tool-btn.table-menu-trigger {
+  width: auto;
+  padding-inline: 8px;
+  white-space: nowrap;
+  font: 600 12px var(--font-ui);
+}
+
 .doc-codeblock {
   margin: 12px 0 16px;
   border: 1px solid var(--border-subtle);
@@ -1095,7 +1124,7 @@ body,
 .prose .ProseMirror th,
 .prose .ProseMirror td {
   padding: 7px 11px;
-  border-bottom: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-subtle);
   text-align: left;
   vertical-align: top;
 }
@@ -3844,6 +3873,11 @@ body,
   touch-action: manipulation;
 }
 
+@media (width >= 768px) {
+  /* The title gives way first, so the review status stays readable. */
+  .editor-header .signoff-pill { flex-shrink: 0; max-width: 20ch; }
+}
+
 .signoff-pill > span {
   min-width: 0;
   overflow: hidden;
@@ -4429,6 +4463,7 @@ body,
 .admin-feedback { color: var(--status-ok-fg); }
 
 .admin-table-wrap {
+  position: relative; /* Contains the visually hidden headers. */
   overflow-x: auto;
   margin-top: var(--sp-5);
 }
@@ -4751,16 +4786,14 @@ body,
   .docs-home-header .home-create-actions { position: absolute; top: 4px; right: 12px; gap: 4px; }
   .docs-home-header .header-right {
     width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
     justify-content: flex-start;
     gap: 2px;
   }
-  .docs-home-header .header-right::-webkit-scrollbar { display: none; }
   .docs-home-header .header-right > * { flex-shrink: 0; }
-  .docs-home-header .header-right a { padding-inline: 8px; min-width: 40px; height: 40px; font-size: 12px; }
-  .docs-home-header .header-right button { min-width: 40px; min-height: 40px; }
+  .docs-home-header .header-right a { padding-inline: 5px; min-width: 36px; height: 40px; font-size: 12px; }
+  .docs-home-header .home-calendar-link svg { display: none; }
+  .docs-home-header .header-right button { min-width: 36px; min-height: 40px; }
   .docs-home-header .user-account-pill { display: none; }
 }
 
@@ -5695,6 +5728,8 @@ body,
   .calendar-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .calendar-day-panel-head { scroll-margin-bottom: 180px; }
 }
 
 @media (max-width: 768px) {

@@ -6,6 +6,7 @@ import { DialogClose, DialogContent, DialogDescription, DialogPortal, DialogRoot
 import { computed, onMounted, ref, watch } from "vue";
 import { listDocTeams, type ApprovalDecision, type ApprovalReviewer, type DocTeamGrantRecord } from "../api/client";
 import { memberCountLabel, roleLabel, t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import { useApprovalsStore } from "../stores/approvals";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
@@ -104,12 +105,12 @@ onMounted(() => {
   <DialogRoot v-model:open="approvals.open" :modal="false">
     <DialogPortal>
       <DialogContent class="signoff-panel" data-testid="review-sign-off-panel">
-        <header class="signoff-header">
+        <div class="signoff-header">
           <DialogTitle><ShieldCheck :size="17" /> {{ t("review.title") }}</DialogTitle>
           <DialogClose as-child>
             <button class="btn btn-ghost btn-icon" type="button" :aria-label="t('review.closeAria')"><X :size="16" /></button>
           </DialogClose>
-        </header>
+        </div>
         <DialogDescription class="sr-only">{{ t("review.description") }}</DialogDescription>
 
         <div class="signoff-body">
@@ -177,7 +178,7 @@ onMounted(() => {
                 <span class="signoff-person">
                   <input v-model="selected" type="checkbox" :value="member.userId" />
                   <span :class="['avatar', 'avatar-sm', slotClass(member.colorIndex)]" aria-hidden="true">{{ initialsFor(member.displayName) }}</span>
-                  {{ member.displayName }}
+                  {{ localizeSystemName(member.displayName) }}
                 </span>
                 <span class="history-muted signoff-role">{{ roleLabel(member.role) }}</span>
               </label>

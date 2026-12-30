@@ -48,6 +48,7 @@ import {
   type UserRecord,
 } from "../api/client";
 import { formatLocalizedDate, roleLabel, t } from "../i18n";
+import { localizeAuditAction, localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import ShareTeamsSection from "./ShareTeamsSection.vue";
 
@@ -753,7 +754,7 @@ onBeforeUnmount(() => {
                         {{ initialsFor(user.displayName) }}
                       </span>
                       <span class="user-suggestion-copy">
-                        <span class="member-name">{{ user.displayName }}</span>
+                        <span class="member-name">{{ localizeSystemName(user.displayName) }}</span>
                         <span class="member-email">{{ user.email }}</span>
                       </span>
                     </button>
@@ -805,7 +806,7 @@ onBeforeUnmount(() => {
                     </span>
                     <div class="member-copy">
                       <div class="member-name">
-                        {{ member.displayName }}
+                        {{ localizeSystemName(member.displayName) }}
                         <span
                           v-if="auth.user?.id === member.userId"
                           class="member-self-tag"
@@ -1095,7 +1096,7 @@ onBeforeUnmount(() => {
                         {{ formatTimestamp(entry.occurredAt) }}
                       </td>
                       <td>
-                        <code class="audit-action-code">{{ entry.action }}</code>
+                        <span class="audit-action-label" :title="entry.action">{{ localizeAuditAction(entry.action) }}</span>
                       </td>
                       <td>
                         <AuthorName :name="formatAuditActor(entry)" :agent="!!entry.actorTokenId" />

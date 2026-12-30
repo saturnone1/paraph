@@ -13,7 +13,7 @@ function step(delta: number) {
 </script>
 
 <template>
-  <div v-if="suggestions.visible && suggestions.openSuggestions.length" class="review-strip" :aria-label="t('suggestions.reviewAria')">
+  <div v-if="suggestions.visible && suggestions.openSuggestions.length" class="review-strip" role="region" :aria-label="t('suggestions.reviewAria')">
     <span class="sug-summary-label">
       <span aria-hidden="true" class="sug-pulse" />
       {{ suggestions.openSuggestions.length === 1 ? t("suggestions.countOne") : t("suggestions.countMany", { count: suggestions.openSuggestions.length }) }}

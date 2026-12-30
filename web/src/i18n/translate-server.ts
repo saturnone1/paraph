@@ -1,6 +1,38 @@
 import { locale } from "./index";
 
 const KO_API_ERROR_BY_CODE: Readonly<Record<string, string>> = {
+  APPROVAL_NOT_FOUND: "검토 요청을 찾을 수 없습니다.",
+  CANNOT_DELETE_ROOT_MESSAGE: "스레드의 첫 댓글은 삭제할 수 없습니다.",
+  CANNOT_MODIFY_OWNER: "문서 소유자의 권한은 변경할 수 없습니다.",
+  CANNOT_REMOVE_OWNER: "문서 소유자는 제거할 수 없습니다.",
+  COMMENT_MESSAGE_NOT_FOUND: "댓글을 찾을 수 없습니다.",
+  COMMENT_NOT_FOUND: "댓글을 찾을 수 없습니다.",
+  DATABASE_BUSY: "데이터베이스가 사용 중입니다. 잠시 후 다시 시도해 주세요.",
+  DOCUMENT_CHANGED: "문서가 변경되었습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.",
+  DOCUMENT_TOO_LARGE: "문서 크기가 허용 한도를 초과했습니다.",
+  FOLDER_CYCLE: "폴더를 자신의 하위 폴더로 이동할 수 없습니다.",
+  FOLDER_DEPTH_EXCEEDED: "폴더를 더 깊이 중첩할 수 없습니다.",
+  FOLDER_NOT_FOUND: "폴더를 찾을 수 없습니다.",
+  FRONTIERS_CONFLICT: "문서가 변경되었습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.",
+  INVALID_COLOR: "색상 값이 올바르지 않습니다.",
+  INVALID_COMMENT_BODY: "댓글 내용이 비어 있거나 너무 깁니다.",
+  INVALID_DESCRIPTION: "설명이 너무 깁니다. 500자 이내로 입력해 주세요.",
+  INVALID_FOLDER_NAME: "폴더 이름이 비어 있거나 너무 깁니다.",
+  INVALID_REVIEWER: "검토자로 지정할 수 없는 사용자가 있습니다.",
+  INVALID_SLUG: "슬러그는 영문, 숫자, '-', '_'만 사용해 128자 이내로 입력해 주세요.",
+  INVALID_STATUS: "상태 값이 올바르지 않습니다.",
+  INVALID_TAGS: "태그가 너무 많거나 너무 깁니다.",
+  INVALID_TEAM_NAME: "팀 이름은 1자 이상 80자 이내로 입력해 주세요.",
+  INVALID_TIMESTAMP: "날짜 형식이 올바르지 않습니다.",
+  INVALID_TITLE: "제목이 비어 있거나 너무 깁니다. 200자 이내로 입력해 주세요.",
+  OIDC_GROUP_CONFLICT: "이 OIDC 그룹은 이미 다른 팀에 연결되어 있습니다.",
+  PATCH_TARGET_CONFLICT: "변경할 내용이 이미 달라졌습니다. 문서를 확인한 뒤 다시 시도해 주세요.",
+  REVIEW_NOT_REQUESTED: "요청된 검토가 없습니다.",
+  SHARE_LINK_EXPIRED: "만료된 공유 링크입니다.",
+  SUGGESTION_CONFLICT: "제안이 문서의 최근 변경 사항과 충돌합니다.",
+  TEAM_SLUG_CONFLICT: "이미 사용 중인 팀 슬러그입니다. 다른 슬러그를 입력해 주세요.",
+  VERSION_NOT_FOUND: "버전을 찾을 수 없습니다.",
+  VERSION_UNCHANGED: "마지막 버전 이후 변경된 내용이 없습니다.",
   ADMIN_REQUIRED: "인스턴스 관리자 권한이 필요합니다.",
   ATTACHMENT_NOT_FOUND: "첨부 파일을 찾을 수 없습니다.",
   ATTACHMENT_TOO_LARGE: "첨부 파일 크기가 허용 한도를 초과했습니다.",
@@ -94,7 +126,7 @@ export function localizeApiError(code: string, status: number, serverMessage: st
   if (status === 404) return "요청한 항목을 찾을 수 없습니다.";
   if (status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
   if (status >= 500) return `서버 오류가 발생했습니다 (HTTP ${status}).`;
-  return serverMessage || `요청이 실패했습니다 (HTTP ${status}).`;
+  return `요청을 처리할 수 없습니다 (${code}).`;
 }
 
 const KO_MARKDOWN_WARNINGS: Readonly<Record<string, string>> = {
@@ -495,6 +527,12 @@ export function localizeSystemName(name: string): string {
 }
 
 const KO_AUDIT_ACTIONS: Readonly<Record<string, string>> = {
+  "comment.reanchor": "댓글 위치 재지정",
+  "export.all": "전체 문서 내보내기",
+  "review.approved": "검토 승인",
+  "review.requested": "검토 요청",
+  "sync.auth_violation": "권한 없는 동기화 차단",
+  "version.restored": "버전 복원",
   "acl.member_removed": "문서 구성원 제거",
   "acl.member_role_updated": "문서 구성원 권한 변경",
   "acl.member_upsert": "문서 구성원 추가/수정",
