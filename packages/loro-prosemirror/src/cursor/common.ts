@@ -23,11 +23,10 @@ import {
 
 import {
   CHILDREN_KEY,
-  getContainerIdByNode,
+  containerIdAt,
   type LoroDocType,
   type LoroNode,
   type LoroNodeMapping,
-  WEAK_NODE_TO_LORO_CONTAINER_MAPPING,
 } from "../lib";
 import {
   loroSyncPluginKey,
@@ -348,6 +347,7 @@ export function convertPmSelectionToCursors(
     selection.anchor,
     loroState.doc,
     loroState.mapping,
+    loroState.containerId,
   );
   const focus =
     selection.head === selection.anchor
@@ -357,6 +357,7 @@ export function convertPmSelectionToCursors(
           selection.head,
           loroState.doc,
           loroState.mapping,
+          loroState.containerId,
         );
   return { anchor, focus };
 }
@@ -366,6 +367,7 @@ export function absolutePositionToCursor(
   rawPos: number,
   doc: LoroDocType,
   mapping: LoroNodeMapping,
+  containerId?: ContainerID,
 ): Cursor | undefined {
   const clamped = Math.max(0, Math.min(pmRootNode.content.size, rawPos));
   let resolved = pmRootNode.resolve(clamped);
@@ -377,12 +379,9 @@ export function absolutePositionToCursor(
     }
   }
 
-  const nodeParent = resolved.parent;
   const offset = resolved.parentOffset;
 
-  const loroId =
-    WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(nodeParent) ??
-    getContainerIdByNode(mapping, nodeParent);
+  const loroId = containerIdAt({ doc, mapping, containerId }, resolved);
   if (!loroId) {
     return undefined;
   }

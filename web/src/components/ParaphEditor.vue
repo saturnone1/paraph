@@ -42,6 +42,8 @@ import {
 } from "../editor/slash-commands";
 import { locale, t } from "../i18n";
 import { localizeMarkdownWarnings, localizeSystemName } from "../i18n/translate-server";
+import { insertTypedText } from "../editor/code-block";
+import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore, type PaletteAction } from "../stores/palette";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { useAuthStore } from "../stores/auth";
@@ -122,6 +124,7 @@ const auth = useAuthStore();
 const session = useDocSessionStore();
 const suggestions = useSuggestionsStore();
 const palette = usePaletteStore();
+const opening = useOpeningStore();
 const versions = useVersionsStore();
 const approvals = useApprovalsStore();
 const epochConflict = shallowRef<EpochConflict | null>(null);
@@ -717,7 +720,11 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
       WikiLinks.configure({
         enabled: () => session.mode !== "viewing" && !isSessionLocked(),
         canList: () => auth.authenticated || auth.devOpenAccess,
-        navigate: slug => { void router.push("/d/" + slug); },
+        navigate: slug => {
+          // Keys pressed while the other document loads must not reach this one.
+          editorRef.value?.view.dom.blur();
+          void router.push("/d/" + slug);
+        },
         insert(view, from, to, text) {
           if (isSessionLocked() || !view.editable) return;
           if (session.mode === "suggesting") runSuggestTextEdit(view, suggestController, from, to, text, "forward");
@@ -985,15 +992,23 @@ watch(
 // as not editable, so keep the request until focus lands or the user moves it elsewhere.
 function focusWhenReady() {
   cancelAnimationFrame(focusFrame);
-  if (!focusOnHydration || isUnmounted) return;
+  // Text typed while the document was opening goes in even if the focus has moved on.
+  const typed = opening.active && opening.slug === route.params["slug"];
+  if ((!focusOnHydration && !typed) || isUnmounted) return;
   const active = document.activeElement;
-  if (active && active !== document.body && active.id !== "main-content") {
+  const elsewhere = active && active !== document.body && active.id !== "main-content" && active !== opening.field;
+  if (elsewhere && !typed) {
     focusOnHydration = false;
     return;
   }
   const editor = editorRef.value;
   if (!editor || !session.isHydrated || sourceMode.value === "readOnly" || markdown.value) return;
   if (editor.isEditable && editor.view.dom.isConnected) {
+    const text = typed ? opening.take() : "";
+    if (text === undefined) {
+      focusFrame = requestAnimationFrame(focusWhenReady);
+      return;
+    }
     if (focusFirstEmpty) {
       let empty: number | undefined;
       editor.state.doc.descendants((node, pos) => {
@@ -1003,8 +1018,9 @@ function focusWhenReady() {
       if (empty !== undefined) editor.commands.setTextSelection(empty);
       focusFirstEmpty = false;
     }
-    editor.view.focus();
-    if (editor.view.hasFocus()) {
+    if (!elsewhere) editor.view.focus();
+    if (text) insertTypedText(editor, text);
+    if (elsewhere || editor.view.hasFocus()) {
       focusOnHydration = false;
       return;
     }
@@ -1012,6 +1028,9 @@ function focusWhenReady() {
   focusFrame = requestAnimationFrame(focusWhenReady);
 }
 watch([editorRef, () => session.isHydrated, sourceMode], focusWhenReady, { flush: "post" });
+watch(() => opening.active && opening.slug === route.params["slug"] && isSessionLocked(), (blocked) => {
+  if (blocked) opening.fail(t("opening.notOpened"));
+});
 
 const emptyHint = computed(() => {
   const doc = outlineDoc.value;
@@ -1069,6 +1088,13 @@ watch(() => session.mode, () => {
     comments.activeId = null;
     comments.sheetOpen = false;
   }
+});
+
+// The editor is a textbox, which has no expanded state, so the menus are announced instead.
+const menuStatus = computed(() => {
+  if (slashMenu.value) return t("editor.menuStatus", { name: t("slash.insertBlockAria"), count: slashMenu.value.items.length });
+  if (wikiMenu.value) return t("editor.menuStatus", { name: t("editor.linkToDocument"), count: wikiMenu.value.items.length });
+  return "";
 });
 
 function insertSlashCommand(command: SlashCommand): void {
@@ -1277,7 +1303,7 @@ watch(sourceMode, (mode, previous) => {
 }, { flush: "sync" });
 
 function hasDraft() {
-  return source.value?.dirty || epochConflict.value !== null || collabClient?.hasUnsentEdits();
+  return (opening.slug === route.params["slug"] && opening.text !== "") || source.value?.dirty || epochConflict.value !== null || collabClient?.hasUnsentEdits();
 }
 
 async function confirmLeave(): Promise<boolean> {
@@ -1503,18 +1529,22 @@ onBeforeUnmount(() => {
       <CommentInspector :mobile="mobile" :can-comment="canComment" :can-reply="canReplyToSuggestion" @focus="focusMarginCard($event, true)" />
     </main>
 
-    <div v-if="wikiMenu" id="wiki-options" class="slash-menu wiki-menu" role="listbox" :aria-label="t('editor.linkToDocument')"
+    <p class="sr-only" role="status">{{ menuStatus }}</p>
+    <section v-if="wikiMenu" :aria-label="t('editor.linkToDocument')">
+    <div id="wiki-options" class="slash-menu wiki-menu" role="listbox" :aria-label="t('editor.linkToDocument')"
       :style="{ left: wikiMenu.left + 'px', top: wikiMenu.top + 'px' }" @mousedown.prevent>
       <button v-for="(item, i) in wikiMenu.items" :key="item.slug" :id="'wiki-option-' + item.slug" role="option" tabindex="-1"
         :aria-selected="wikiMenu.index === i" @click="wikiMenu.choose(item)"><strong>{{ item.title }}</strong><small>{{ item.slug }}</small></button>
     </div>
-    <SlashCommandMenu
-      v-if="slashMenu && editorRef"
-      :menu="slashMenu"
-      :view="editorRef.view"
-      @highlight="highlightSlashItem"
-      @select="insertSlashCommand"
-    />
+    </section>
+    <section v-if="slashMenu && editorRef" :aria-label="t('slash.insertBlockAria')">
+      <SlashCommandMenu
+        :menu="slashMenu"
+        :view="editorRef.view"
+        @highlight="highlightSlashItem"
+        @select="insertSlashCommand"
+      />
+    </section>
     <p v-if="comments.error" class="comment-service-error" role="alert">{{ comments.error }}</p>
     <ShareDialog
       v-if="shareDialogRequested"

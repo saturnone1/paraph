@@ -6,9 +6,13 @@ export interface MentionToken {
 
 const mentionPattern = /@\[([^\]\r\n]+)\]\((user|team):([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\)/gi;
 
+/** Shows mentions as names. Excerpts saved by older servers can end inside a mention. */
+export function mentionNames(text: string): string {
+  return text.replace(mentionPattern, "@$1").replace(/@\[([^\]\r\n]+)(?:\](?:\((?:[a-z]*|(?:user|team):[0-9a-f-]*))?)?$/i, "@$1");
+}
+
 export function commentBodyPreview(body: string): string {
-  const text = body.replace(mentionPattern, "@$1");
-  return Array.from(text).slice(0, 160).join("");
+  return Array.from(mentionNames(body)).slice(0, 160).join("");
 }
 
 export function commentMentions(body: string): MentionToken[] {

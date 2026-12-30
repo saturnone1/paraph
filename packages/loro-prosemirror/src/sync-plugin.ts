@@ -9,7 +9,9 @@ import {
 import {
   CHILDREN_KEY,
   clearChangedNodes,
+  containerIdAt,
   createNodeFromLoroObj,
+  isSharedNode,
   type LoroNode,
   type LoroNodeMapping,
   type TextBlockChange,
@@ -56,7 +58,9 @@ function mountedTextblocks(
   }
   doc.nodesBetween(change?.from ?? 0, change?.newEnd ?? doc.content.size, (node, pos) => {
     if (!node.isTextblock) return true;
-    const id = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(node);
+    const id = isSharedNode(node)
+      ? containerIdAt(sync, doc.resolve(pos + 1))
+      : WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(node);
     const block = id && sync.doc.getContainerById(id);
     const children = block instanceof LoroMap ? block.get(CHILDREN_KEY) : null;
     if (!(children instanceof LoroList)) return false;

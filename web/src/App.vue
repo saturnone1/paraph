@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { RouterView, useRoute } from "vue-router";
 import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
+import OpeningDocument from "./components/OpeningDocument.vue";
+import { useOpeningStore } from "./stores/opening";
 import { usePaletteStore } from "./stores/palette";
+import { preloadPalette } from "./utils/preload";
 import { chunkLoadFailure, defineLazyTool } from "./utils/chunk-load";
 import { useAuthStore } from "./stores/auth";
 
@@ -49,6 +52,7 @@ watch(() => auth.demo, (demo, _, onCleanup) => {
 }, { immediate: true });
 
 const palette = usePaletteStore();
+const opening = useOpeningStore();
 const route = useRoute();
 const paletteRequested = ref(false);
 const templatePickerOpen = computed({
@@ -73,6 +77,21 @@ const CommandPalette = defineLazyTool(() => import("./components/CommandPalette.
   },
 });
 watch(() => palette.open, (open) => { if (open) paletteRequested.value = true; });
+const paletteField = ref<HTMLInputElement>();
+watch(() => palette.open && palette.waiting, (waiting) => {
+  if (waiting) paletteField.value?.focus({ preventScroll: true });
+}, { flush: "post" });
+function dismissWaitingPalette() {
+  palette.open = false;
+  palette.restoreFocus();
+}
+function waitingPaletteKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  if (event.key === "Escape") dismissWaitingPalette();
+  else if (event.key === "Enter") palette.enterPressed = true;
+  else if (event.key !== "Tab") return;
+  event.preventDefault();
+}
 watch(() => route.fullPath, () => { chunkLoadFailure.value = null; });
 watch([() => route.fullPath, () => palette.available], () => { palette.open = false; });
 
@@ -81,11 +100,15 @@ function shortcut(event: KeyboardEvent) {
       !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
   if (!palette.open && event.target instanceof Element && event.target.closest('dialog, [role="dialog"]')) return;
   event.preventDefault();
-  if (palette.open) palette.open = false;
+  if (palette.open && palette.waiting) dismissWaitingPalette();
+  else if (palette.open) palette.open = false;
   else palette.show();
 }
 
-onMounted(() => window.addEventListener("keydown", shortcut));
+onMounted(() => {
+  window.addEventListener("keydown", shortcut);
+  preloadPalette();
+});
 onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
 </script>
 
@@ -100,6 +123,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
     <a href="https://paraph.page">Paraph</a>
   </aside>
   <RouterView />
+  <OpeningDocument v-if="opening.active" />
+  <section v-if="palette.open && palette.waiting" class="sr-only" :aria-label="t('palette.title')">
+    <input ref="paletteField" :aria-label="t('palette.searchAria')" autocomplete="off" :readonly="palette.enterPressed"
+      v-on="palette.typed.listeners" @keydown="waitingPaletteKeydown" />
+  </section>
   <CommandPalette v-if="paletteRequested" />
   <TemplatePickerDialog v-if="palette.templatePicker"
     :initial-team-id="palette.templatePicker.teamId"

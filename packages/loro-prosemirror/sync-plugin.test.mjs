@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Schema } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import {
-  captureCommentAnchor, commentPluginKey, CommentHighlightPlugin,
+  absolutePositionToCursor, captureCommentAnchor, commentPluginKey, CommentHighlightPlugin,
   createNodeFromLoroObj, LoroDoc, LoroSyncPlugin, loroSyncPluginKey,
 } from "./src/index.ts";
 import { initSync, LoroList } from "./src/wasm/paraph-core/paraph_core.js";
@@ -121,4 +121,41 @@ test("local typing and remote updates keep both editors' text positions in sync"
     a.lifecycle.destroy();
     b.lifecycle.destroy();
   }
+});
+
+test("typing in a table whose rows share one empty cell changes only that cell", () => {
+  const tableSchema = new Schema({
+    nodes: {
+      doc: { content: "(paragraph | table)+" },
+      paragraph: { content: "text*" },
+      table: { content: "row+" },
+      row: { content: "cell+" },
+      cell: { content: "paragraph+" },
+      text: {},
+    },
+  });
+  const { paragraph: p, cell, row, table } = tableSchema.nodes;
+  const doc = new LoroDoc();
+  let state = EditorState.create({ schema: tableSchema, plugins: [LoroSyncPlugin({ doc })] });
+  const empty = cell.create(null, p.create());
+  const grid = table.create(null, [0, 1, 2].map(() => row.create(null, [empty, empty])));
+  state = state.apply(state.tr.replaceWith(0, state.doc.content.size, grid));
+
+  const starts = [];
+  state.doc.descendants((node, pos) => { if (node.isTextblock) starts.push(pos + 1); });
+  const ids = starts.map(pos => absolutePositionToCursor(
+    state.doc, pos, doc, loroSyncPluginKey.getState(state).mapping).containerId());
+  assert.equal(new Set(ids).size, 6, "each cell has its own text");
+  assert.equal(loroSyncPluginKey.getState(state).textblocks.size, 6);
+
+  const type = (pos, text) => {
+    state = state.apply(state.tr.insertText(text, pos));
+    const saved = createNodeFromLoroObj(tableSchema, doc.getMap("doc"), new Map());
+    assert.equal(saved.toString(), state.doc.toString());
+    assert.deepEqual(Array.from(loroSyncPluginKey.getState(state).textblocks.values(), t => t.text.toString()),
+      starts.map((_, i) => state.doc.child(0).child(Math.floor(i / 2)).child(i % 2).textContent));
+  };
+  type(starts[2], "가");
+  type(starts[2] + 1, "나다");
+  type(starts[1], "x");
 });

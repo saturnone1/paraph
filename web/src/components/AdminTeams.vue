@@ -18,6 +18,7 @@ import { memberCountLabel, t } from "../i18n";
 import { localizeSystemName } from "../i18n/translate-server";
 import { useTeamsStore } from "../stores/teams";
 import { slotClass } from "../utils/presentation";
+import { sameTeamName } from "../utils/teams";
 
 const teamCache = useTeamsStore();
 const teams = ref<TeamSummary[]>([]);
@@ -98,6 +99,10 @@ function saveTeam() {
   const name = draft.value.name.trim();
   if (!name) return;
   const id = editId.value;
+  const others = teams.value.filter((team) => team.id !== id);
+  const renamed = teams.value.find((team) => team.id === id)?.name !== name;
+  if (renamed && others.some((team) => sameTeamName(team.name, name)) &&
+      !window.confirm(t("admin.confirmDuplicateTeam", { name }))) return;
   const { slug, description, colorIndex, oidcGroupName } = draft.value;
   const input = { name, description: description.trim(), colorIndex, oidcGroupName: oidcGroupName.trim() || null };
   return save(async () => {
@@ -196,7 +201,8 @@ function removeMember(member: TeamMemberRecord) {
       <form class="admin-form" @submit.prevent="saveTeam">
         <label class="admin-field">{{ t("exportImport.name") }}<input ref="teamNameInput" v-model="draft.name" class="text-input" type="text" required /></label>
         <label v-if="!editId" class="admin-field">{{ t("admin.slug") }} <span class="admin-muted">{{ t("common.optionalParen") }}</span>
-          <input v-model="draft.slug" class="text-input" type="text" />
+          <input v-model="draft.slug" class="text-input" type="text" aria-describedby="team-slug-hint" />
+          <span id="team-slug-hint" class="admin-muted">{{ t("admin.slugHint") }}</span>
         </label>
         <label class="admin-field">{{ t("exportImport.description") }}<textarea v-model="draft.description" class="text-input" rows="2" /></label>
         <label class="admin-field">{{ t("admin.oidcGroup") }} <span class="admin-muted">{{ t("common.optionalParen") }}</span>
@@ -265,7 +271,7 @@ function removeMember(member: TeamMemberRecord) {
             <div class="admin-actions">
               <span class="badge">{{ member.source === "oidc" ? "OIDC" : t("admin.manual") }}</span>
               <button v-if="member.source === 'manual'" type="button" class="btn btn-sm admin-danger"
-                :aria-label="t('share.removeMemberAria', { name: member.displayName })" :disabled="busy || memberLoading"
+                :aria-label="t('share.removeMemberAria', { name: localizeSystemName(member.displayName) })" :disabled="busy || memberLoading"
                 @click="removeMember(member)">{{ t("common.remove") }}</button>
             </div>
           </li>

@@ -247,7 +247,6 @@ export const SlashCommands = Extension.create<SlashCommandOptions>({
           const active = menu.items[menu.index];
           return {
             "aria-controls": "slash-command-menu",
-            "aria-expanded": "true",
             "aria-autocomplete": "list",
             ...(active ? { "aria-activedescendant": `slash-command-option-${active.id}` } : {}),
           };

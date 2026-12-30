@@ -76,7 +76,7 @@ onMounted(() => {
       </div>
     </header>
 
-    <main class="auth-stage">
+    <main id="main-content" tabindex="-1" class="auth-stage">
       <section class="auth-card" aria-labelledby="unlock-heading">
         <div class="auth-card-head">
           <h1 id="unlock-heading" class="auth-title">{{ t("linkPassword.heading") }}</h1>

@@ -81,10 +81,39 @@ fn like_pattern(query: &str) -> String {
     format!("%{escaped}%")
 }
 
-/// Slugs are ASCII. A name such as "디자인 팀" keeps little or nothing of itself, so part of the
-/// team ID makes the slug valid and unique.
+/// Spells Hangul syllables in Latin letters, one syllable at a time, without the sound changes
+/// between syllables. "디자인 1팀" becomes "dijain 1tim".
+fn romanize_hangul(name: &str) -> String {
+    const INITIAL: [&str; 19] = [
+        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t",
+        "p", "h",
+    ];
+    const VOWEL: [&str; 21] = [
+        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo",
+        "we", "wi", "yu", "eu", "ui", "i",
+    ];
+    const FINAL: [&str; 28] = [
+        "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p",
+        "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t",
+    ];
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        if ('가'..='힣').contains(&ch) {
+            let index = ch as usize - '가' as usize;
+            out.push_str(INITIAL[index / 588]);
+            out.push_str(VOWEL[index % 588 / 28]);
+            out.push_str(FINAL[index % 28]);
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Slugs are ASCII. Other names keep what can be spelled in ASCII, and part of the team ID makes
+/// the slug valid and unique.
 fn default_slug(name: &str, id: Uuid) -> String {
-    let ascii = name
+    let ascii = romanize_hangul(name)
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -93,7 +122,8 @@ fn default_slug(name: &str, id: Uuid) -> String {
     if !ascii.is_empty() && !name.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
         return ascii;
     }
-    let base = if ascii.is_empty() { "team" } else { &ascii };
+    let base = ascii.get(..40).unwrap_or(&ascii).trim_end_matches('-');
+    let base = if base.is_empty() { "team" } else { base };
     let hex = id.simple().to_string();
     format!("{base}-{}", &hex[hex.len() - 8..])
 }

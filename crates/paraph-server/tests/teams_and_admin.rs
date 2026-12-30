@@ -143,10 +143,11 @@ async fn exercise(url: &str, restore: &str) {
     assert_eq!(team["slug"], "test-team");
     let mut slugs = std::collections::HashSet::new();
     for (name, prefix) in [
-        ("디자인 팀", "team-"),
-        ("디자인 팀", "team-"),
-        ("개발팀 2", "2-"),
-        ("기획팀 2", "2-"),
+        ("디자인 팀", "dijain-tim-"),
+        ("디자인 팀", "dijain-tim-"),
+        ("개발팀 2", "gaebaltim-2-"),
+        ("기획팀 2", "gihoektim-2-"),
+        ("設計", "team-"),
     ] {
         let created = api!("POST", create, &admin, 201, json!({ "name": name }));
         assert_eq!(created["name"], name);

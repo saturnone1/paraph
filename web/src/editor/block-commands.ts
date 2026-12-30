@@ -1,6 +1,6 @@
 import {
   commentPluginKey, cursorToAbsolutePosition, type CursorEphemeralStore, loroSyncPluginKey,
-  loroUndoPluginKey, WEAK_NODE_TO_LORO_CONTAINER_MAPPING,
+  loroUndoPluginKey,
 } from "loro-prosemirror";
 import { BlockProtection, LoroList, LoroMap } from "loro-prosemirror/wasm";
 import type { Node } from "prosemirror-model";
@@ -75,12 +75,10 @@ export function changeBlock(
     if (first && last ? splitsComment(first.from, last.to)
       : (first && splitsComment(first.from, first.to)) || (last && splitsComment(last.from, last.to))) return blocked;
   }
-  const selected = doc.child(index);
-  const selectedId = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(selected);
   const list = sync.doc.getMap("doc").get("children");
   if (!(list instanceof LoroList) || list.length !== doc.childCount) return t("block.waitDocSync");
   const block = list.get(index);
-  if (!(block instanceof LoroMap) || block.id !== selectedId) return t("block.changedRetry");
+  if (!(block instanceof LoroMap) || sync.mapping.get(block.id) !== doc.child(index)) return t("block.changedRetry");
 
   const { anchor, head } = state.selection;
   const undo = loroUndoPluginKey.getState(state);

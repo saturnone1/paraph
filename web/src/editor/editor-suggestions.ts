@@ -1,10 +1,10 @@
 import {
-  CHILDREN_KEY, ROOT_DOC_KEY, WEAK_NODE_TO_LORO_CONTAINER_MAPPING,
+  CHILDREN_KEY, containerIdAt, type LoroSyncPluginState,
   getSuggestionBlock, loroSyncPluginKey,
   safeSetSelection, type WasmBlockConversion, type WasmNodeAttrs,
 } from "loro-prosemirror";
 import { type LoroDoc, LoroList, LoroMap, type ContainerID, type WasmSuggestOpResult } from "loro-prosemirror/wasm";
-import { Fragment, Slice, type Node } from "prosemirror-model";
+import { Fragment, type Node, type ResolvedPos, Slice } from "prosemirror-model";
 import { Selection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { EditorInteractionMode } from "loro-prosemirror";
@@ -64,9 +64,10 @@ export function suggestionRange(doc: Node, id: string) {
   return from < to ? { from, to } : null;
 }
 
-function blockList(doc: LoroDoc, root: Node, parent: Node) {
-  const id = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(parent);
-  const map = parent === root ? doc.getMap(ROOT_DOC_KEY) : id && doc.getContainerById(id);
+function blockList(sync: LoroSyncPluginState, $pos: ResolvedPos, depth: number) {
+  const parent = $pos.node(depth);
+  const id = containerIdAt(sync, $pos, depth);
+  const map = id && sync.doc.getContainerById(id);
   const list = map instanceof LoroMap ? map.get(CHILDREN_KEY) : undefined;
   return list instanceof LoroList && list.length === parent.childCount ? list : null;
 }
@@ -91,7 +92,7 @@ function selectInserted(view: EditorView, id: string, end = false, offset = 0) {
 export function suggestSplit(view: EditorView, controller: SuggestModeController) {
   const { $from, empty } = view.state.selection;
   const sync = loroSyncPluginKey.getState(view.state);
-  const id = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get($from.parent);
+  const id = sync && containerIdAt(sync, $from);
   if (!sync || !id || !empty || $from.parent.type.name !== "paragraph") return true;
   const result = controller.applyBlockEdit((actor, sugId, now) =>
     sync.doc.suggestSplitParagraph(id, $from.parentOffset, actor, sugId, now),
@@ -114,7 +115,7 @@ export function suggestJoin(view: EditorView, controller: SuggestModeController,
   const left = parent.maybeChild(index);
   const right = parent.maybeChild(index + 1);
   if (!left || !right || ![left, right].every((node) => ["paragraph", "heading"].includes(node.type.name))) return true;
-  const id = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(left);
+  const id = containerIdAt(sync, view.state.doc.resolve($from.posAtIndex(index, $from.depth - 1) + 1));
   if (!id) return true;
   const result = controller.applyBlockEdit((actor, sugId, now) =>
     sync.doc.suggestJoinBlocks(id, actor, sugId, now),
@@ -129,12 +130,12 @@ export function suggestBlockStyle(
   type: WasmBlockConversion,
   attrs: WasmNodeAttrs,
 ) {
-  const { doc, selection: { $from, $to } } = view.state;
+  const { $from, $to } = view.state.selection;
   const sync = loroSyncPluginKey.getState(view.state);
   let depth = $from.sharedDepth($to.pos);
   if ($from.node(depth).isTextblock) depth -= 1;
   const parent = $from.node(depth);
-  const list = sync && blockList(sync.doc, doc, parent);
+  const list = sync && blockList(sync, $from, depth);
   if (!sync || !list) return;
   const start = $from.index(depth);
   const end = $to.indexAfter(depth);
@@ -184,7 +185,7 @@ export function suggestRangeEdit(
   let depth = $from.sharedDepth(to);
   if ($from.node(depth).isTextblock) depth -= 1;
   const parent = $from.node(depth);
-  const list = blockList(sync.doc, state.doc, parent);
+  const list = blockList(sync, $from, depth);
   if (!list) return true;
 
   const clean = new Slice(Fragment.from(Array.from({ length: slice.content.childCount }, (_, index) =>

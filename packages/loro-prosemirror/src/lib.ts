@@ -9,7 +9,7 @@ import {
   LoroText,
   type Value,
 } from "./wasm";
-import { type Attrs, Mark, Node, Schema } from "prosemirror-model";
+import { type Attrs, Mark, Node, type ResolvedPos, Schema } from "prosemirror-model";
 import { type EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { equalityDeep, simpleDiff } from "./diff";
@@ -29,6 +29,52 @@ export const WEAK_NODE_TO_LORO_CONTAINER_MAPPING = new WeakMap<
   Node,
   ContainerID
 >();
+
+/** Node objects placed more than once. `insertTable` uses one empty cell for a whole column. */
+const SHARED_NODES = new WeakSet<Node>();
+
+function registerNode(id: ContainerID, node: Node, mapping: LoroNodeMapping): void {
+  const known = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(node);
+  if (known !== undefined && known !== id && mapping.get(known) === node) {
+    SHARED_NODES.add(node);
+  }
+  WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(node, id);
+  mapping.set(id, node);
+}
+
+export function isSharedNode(node: Node): boolean {
+  return SHARED_NODES.has(node);
+}
+
+/**
+ * The container of the ancestor of `$pos` at `depth`. A node object placed more than once has
+ * several containers, so its position in the document decides which one is meant.
+ */
+export function containerIdAt(
+  { doc, mapping, containerId }: {
+    doc: LoroDocType;
+    mapping: LoroNodeMapping;
+    containerId?: ContainerID;
+  },
+  $pos: ResolvedPos,
+  depth = $pos.depth,
+): ContainerID | undefined {
+  const node = $pos.node(depth);
+  if (depth === 0 || isSharedNode(node)) {
+    let current: unknown = containerId
+      ? doc.getContainerById(containerId)
+      : doc.getMap(ROOT_DOC_KEY);
+    for (let i = 0; i < depth && isLoroNodeMap(current); i += 1) {
+      const children = current.get(CHILDREN_KEY);
+      // Every ancestor of a block holds only blocks, so the indexes agree.
+      current = children instanceof LoroList ? children.get($pos.index(i)) : undefined;
+    }
+    if (isLoroNodeMap(current) && (depth === 0 || mapping.get(current.id) === node)) {
+      return current.id;
+    }
+  }
+  return WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(node) ?? getContainerIdByNode(mapping, node);
+}
 
 function isLoroNodeMap(value: unknown): value is LoroNode {
   return value instanceof LoroMap;
@@ -181,6 +227,7 @@ export function resolvePmRangeToLoroText(
   pmDoc: Node,
   rawFrom: number,
   rawTo: number,
+  containerId?: ContainerID,
 ): ResolvedLoroTextRange | null {
   const docSize = pmDoc.content.size;
   const from = Math.max(0, Math.min(docSize, Math.min(rawFrom, rawTo)));
@@ -192,10 +239,7 @@ export function resolvePmRangeToLoroText(
     return null;
   }
 
-  const parentNode = $from.parent;
-  const loroId =
-    WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(parentNode) ??
-    getContainerIdByNode(mapping, parentNode);
+  const loroId = containerIdAt({ doc, mapping, containerId }, $from);
   if (!loroId) {
     return null;
   }
@@ -277,7 +321,7 @@ function applyTextStep(
   const insert = after.textBetween(newFrom, newTo);
   if (insert.length !== newTo - newFrom) return false;
 
-  const target = resolvePmRangeToLoroText(doc, mapping, before, oldFrom, oldTo);
+  const target = resolvePmRangeToLoroText(doc, mapping, before, oldFrom, oldTo, root.id);
   if (!target) return false;
   const text = doc.getContainerById(target.containerId);
   if (!(text instanceof LoroText)) return false;
@@ -292,9 +336,8 @@ function applyTextStep(
   if (tr.steps[index]?.toJSON().stepType !== "replace" ||
       $oldFrom.depth !== 1 || $newFrom.depth !== 1 ||
       !$oldFrom.parent.sameMarkup($newFrom.parent)) return false;
-  const blockId = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get($oldFrom.parent);
   const block = getLoroMapChildren(root).get($oldFrom.index(0));
-  if (!(block instanceof LoroMap) || block.id !== blockId) return false;
+  if (!(block instanceof LoroMap) || mapping.get(block.id) !== $oldFrom.parent) return false;
   updateLoroMap(block, $newFrom.parent, mapping);
   // The block is already synchronized. Record the new root so the final
   // reconciliation skips its unchanged siblings.
@@ -894,8 +937,7 @@ export function createLoroMap(
     createLoroChild(children, null, child, mapping);
   });
 
-  WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(node, obj.id);
-  mapping.set(obj.id, node);
+  registerNode(obj.id, node, mapping);
   return obj;
 }
 
@@ -904,8 +946,7 @@ export function updateLoroMap(
   node: Node,
   mapping: LoroNodeMapping,
 ): void {
-  mapping.set(obj.id, node);
-  WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(node, obj.id);
+  registerNode(obj.id, node, mapping);
 
   if (!eqNodeName(obj, node)) {
     throw new Error("node name mismatch");

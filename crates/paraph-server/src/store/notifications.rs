@@ -1,4 +1,4 @@
-use super::{DbStore, DocRecord, ServerError, Uuid};
+use super::{comments::comment_mention_labels, DbStore, DocRecord, ServerError, Uuid};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use std::collections::BTreeSet;
@@ -68,6 +68,11 @@ pub(crate) struct Recipient {
     pub notification: Notification,
     pub unread: i64,
 }
+/// Comment text as a reader sees it. Mentions become names before the cut, which could otherwise
+/// leave half of one behind.
+pub(crate) fn notification_excerpt(markdown: &str) -> String {
+    comment_mention_labels(markdown).chars().take(240).collect()
+}
 pub(super) fn db_error(source: sqlx::Error) -> ServerError {
     ServerError::DbQuery {
         context: "notification delivery",
@@ -105,7 +110,7 @@ impl DbStore {
             CAST(n.doc_id AS TEXT) doc_id,n.doc_slug,n.doc_title,n.actor_name,CAST(n.actor_token_id AS TEXT) AS actor_token_id,n.target_type,n.target_id,n.excerpt,n.read_at,n.created_at,
             (SELECT COUNT(*) FROM notifications counts WHERE counts.user_id=n.user_id AND counts.read_at IS NULL) AS unread
             FROM notifications n JOIN users u ON u.id=n.user_id WHERE n.id IN (SELECT notice FROM ({candidates}) candidate_ids)");
-        let excerpt: String = n.excerpt.chars().take(240).collect();
+        let excerpt = notification_excerpt(n.excerpt);
         database!(self, write_pool, |pool, id, now| {
             let mut tx = pool.begin().await.map_err(db_error)?;
             sqlx::query(&insert)
@@ -213,5 +218,22 @@ impl DbStore {
             .map_err(db_error)?
             .rows_affected())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notification_excerpt;
+
+    #[test]
+    fn excerpt_shows_mention_names_and_cuts_after_replacing_them() {
+        let mention = "@[박준호](user:89f3061b-14fe-4e71-b60c-fde58051759f)";
+        assert_eq!(
+            notification_excerpt(&format!("{mention} 봐 주세요")),
+            "@박준호 봐 주세요"
+        );
+        let long = notification_excerpt(&format!("{}{mention} 끝", "가".repeat(230)));
+        assert_eq!(long, format!("{}@박준호 끝", "가".repeat(230)));
+        assert_eq!(notification_excerpt(&"나".repeat(300)).chars().count(), 240);
     }
 }

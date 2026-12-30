@@ -61,7 +61,7 @@ async function connect(): Promise<void> {
         <Sun v-else :size="16" />
       </button>
     </header>
-    <main class="auth-stage native-connect">
+    <main id="main-content" tabindex="-1" class="auth-stage native-connect">
       <section class="auth-card" aria-labelledby="connect-title">
         <div class="auth-card-head">
           <h1 id="connect-title" class="auth-title">{{ t("connect.heading") }}</h1>

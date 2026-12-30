@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, shallowReactive, shallowRef } from "vue";
 import type { Component } from "vue";
 import { useRoute } from "vue-router";
+import { createTypeAhead } from "../utils/type-ahead";
 import { useAuthStore } from "./auth";
 import { useDocSessionStore } from "./session";
 
@@ -11,6 +12,8 @@ export interface PaletteAction {
   icon: Component;
   group?: "Jump to Heading";
   detail?: string;
+  /** Goes to another page, so focus must not return to this one, where typing could change a document. */
+  leavesPage?: boolean;
   run: () => void | Promise<void>;
 }
 
@@ -31,11 +34,22 @@ export const usePaletteStore = defineStore("palette", () => {
   const registrations = shallowReactive(new Map<symbol, () => readonly PaletteAction[]>());
   const actions = computed(() => [...registrations.values()].flatMap((read) => read()));
   let returnFocus: HTMLElement | null = null;
+  // A field in App.vue takes the keys until the palette, which loads on first use, has its own.
+  const typed = createTypeAhead();
+  const waiting = ref(false);
+  const enterPressed = ref(false);
 
   function show(trigger: EventTarget | null = document.activeElement) {
     if (open.value || !available.value) return;
     returnFocus = trigger instanceof HTMLElement ? trigger : null;
+    typed.reset();
+    enterPressed.value = false;
+    waiting.value = true;
     open.value = true;
+  }
+
+  function forgetFocus() {
+    returnFocus = null;
   }
 
   function restoreFocus() {
@@ -49,5 +63,5 @@ export const usePaletteStore = defineStore("palette", () => {
     return () => { registrations.delete(registration); };
   }
 
-  return { open, canSearch, available, actions, show, templatePicker, showTemplates, restoreFocus, registerActions };
+  return { open, canSearch, available, actions, show, templatePicker, showTemplates, restoreFocus, forgetFocus, typed, waiting, enterPressed, registerActions };
 });

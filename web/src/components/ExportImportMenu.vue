@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { teamLabel } from "../utils/teams";
 import { ArrowDownUp, LayoutTemplate } from "lucide-vue-next";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import type { DocRole } from "loro-prosemirror";
@@ -291,7 +292,7 @@ function focusTrigger(event: Event) {
                 <option value="">{{ t("exportImport.workspaceAll") }}</option>
                 <option v-if="session.docTeamId && !teams.mine.some((team) => team.id === session.docTeamId)"
                   :value="session.docTeamId">{{ session.docTeamName ?? t("exportImport.currentTeam") }}</option>
-                <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ team.name }}</option>
+                <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ teamLabel(team, teams.mine) }}</option>
               </select>
             </label>
             <p id="template-visibility-hint" aria-live="polite">{{ visibilityHint }}</p>

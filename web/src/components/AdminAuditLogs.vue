@@ -112,19 +112,19 @@ function formatDate(iso: string) {
         <thead><tr><th>{{ t("share.colTime") }}</th><th>{{ t("share.colAction") }}</th><th>{{ t("share.colActor") }}</th><th>{{ t("admin.documentId") }}</th><th>{{ t("share.colDetails") }}</th></tr></thead>
         <tbody>
           <tr v-for="entry in entries" :key="entry.id">
-            <td class="tabular"><time :datetime="entry.occurredAt">{{ formatDate(entry.occurredAt) }}</time></td>
-            <td>
+            <td class="tabular" :data-label="t('share.colTime')"><time :datetime="entry.occurredAt">{{ formatDate(entry.occurredAt) }}</time></td>
+            <td :data-label="t('share.colAction')">
               <span class="audit-action-label" :title="entry.action">{{ localizeAuditAction(entry.action) }}</span>
               <code v-if="localizeAuditAction(entry.action) !== entry.action" class="audit-action-code">{{ entry.action }}</code>
             </td>
-            <td>
+            <td :data-label="t('share.colActor')">
               <AuthorName
                 :name="entry.actorDisplayName || entry.actorEmail || entry.actorUserId || (entry.actorLinkId ? t('common.shareLink') : entry.actorAnonId ? t('common.guest') : t('common.system'))"
                 :agent="!!entry.actorTokenId"
               />
             </td>
-            <td><code v-if="entry.docId">{{ entry.docId }}</code><span v-else class="admin-muted">{{ t("common.none") }}</span></td>
-            <td>
+            <td :data-label="t('admin.documentId')"><code v-if="entry.docId">{{ entry.docId }}</code><span v-else class="admin-muted">{{ t("common.none") }}</span></td>
+            <td :data-label="t('share.colDetails')">
               <details v-if="Object.keys(entry.metadata).length">
                 <summary>{{ t("admin.metadata") }}</summary><pre tabindex="0">{{ JSON.stringify(entry.metadata, null, 2) }}</pre>
               </details>

@@ -13,6 +13,8 @@ import {
   localizeSuggestionSummary,
   localizeSystemName,
 } from "../web/src/i18n/translate-server";
+import { mentionNames } from "../web/src/editor/comment-markdown";
+import { teamLabel } from "../web/src/utils/teams";
 import { formatRelativeTime } from "../web/src/utils/presentation";
 
 afterEach(() => {
@@ -130,4 +132,37 @@ test("server API errors and WASM messages localize to Korean", () => {
   setLocale("en");
   expect(localizeAuditAction("doc.create")).toBe("doc.create");
   expect(localizeSystemName("Instance Admin")).toBe("Instance Admin");
+});
+
+test("every audit action the server writes has a Korean label", async () => {
+  const root = `${import.meta.dir}/../crates/paraph-server/src`;
+  const actions = new Set<string>();
+  for await (const path of new Bun.Glob("**/*.rs").scan(root)) {
+    if (!/^(api|mcp|rooms[\\/]actor)/.test(path)) continue;
+    const source = await Bun.file(`${root}/${path}`).text();
+    for (const [, action] of source.matchAll(/"((?:acl|admin|approval|attachment|auth|comment|doc|export|review|share_link|sync|team|template|token|version|webhook)\.[a-z_.]+)"/g)) {
+      if (action) actions.add(action);
+    }
+  }
+  expect(actions.size).toBeGreaterThan(30);
+  expect([...actions].filter((action) => localizeAuditAction(action) === action)).toEqual([]);
+});
+
+test("team names show the slug only when two teams share a name", () => {
+  const teams = [
+    { id: "1", name: "디자인", slug: "dijain-1" },
+    { id: "2", name: "디자인", slug: "dijain-2" },
+    { id: "3", name: "개발", slug: "gaebal" },
+  ];
+  expect(teams.map((team) => teamLabel(team, teams))).toEqual(["디자인 (dijain-1)", "디자인 (dijain-2)", "개발"]);
+});
+
+test("mentions in excerpts show names, also when the excerpt ends inside one", () => {
+  const id = "0192f0c4-0000-7000-8000-000000000001";
+  const token = `@[박준호](user:${id})`;
+  expect(mentionNames(`${token} 봐 주세요`)).toBe("@박준호 봐 주세요");
+  for (let end = 4; end < token.length; end += 1) {
+    expect(mentionNames(`확인 ${token.slice(0, end)}`)).toMatch(/^확인 @박준?호?$/);
+  }
+  expect(mentionNames("a@b.com [링크](https://a.test)")).toBe("a@b.com [링크](https://a.test)");
 });

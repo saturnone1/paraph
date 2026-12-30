@@ -2,18 +2,19 @@
 import { LayoutTemplate, X } from "lucide-vue-next";
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import { ApiClientError, createDoc, deleteTemplate, importMarkdownRevision, listTemplates, type TemplateItem } from "../api/client";
 import { locale, t } from "../i18n";
 import { localizeBuiltinTemplate } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
+import { useOpeningStore } from "../stores/opening";
 import { useTeamsStore } from "../stores/teams";
+import { teamLabel } from "../utils/teams";
 
 const props = defineProps<{ initialTeamId?: string; returnFocus: HTMLElement | null }>();
 const emit = defineEmits<{ close: [] }>();
 const auth = useAuthStore();
 const teams = useTeamsStore();
-const router = useRouter();
+const opening = useOpeningStore();
 const open = ref(true);
 const teamId = ref(props.initialTeamId ?? "");
 const categories = computed(() => [
@@ -31,6 +32,7 @@ const title = ref("");
 const confirming = ref(false);
 const loading = ref(false);
 const busy = ref(false);
+const creating = ref(false);
 const listError = ref("");
 const actionError = ref("");
 const teamsError = ref("");
@@ -104,6 +106,7 @@ async function createFromTemplate() {
   const item = selected.value;
   if (!item || busy.value || confirming.value) return;
   busy.value = true;
+  creating.value = true;
   actionError.value = "";
   try {
     const defaultTitle = item.id === "builtin:blank" ? t("common.untitled") : item.name;
@@ -126,6 +129,7 @@ async function createFromTemplate() {
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : t("templates.errCreate");
   } finally {
+    creating.value = false;
     busy.value = false;
   }
 }
@@ -133,7 +137,8 @@ async function createFromTemplate() {
 function closeFocus(event: Event) {
   event.preventDefault();
   emit("close");
-  if (destination) void router.push({ name: "document", params: { slug: destination }, state: { focusEditor: true } });
+  const slug = destination;
+  if (slug) void opening.open(async () => slug).catch(() => undefined); // The router reports a page that fails to load.
   else if (props.returnFocus?.isConnected) props.returnFocus.focus();
 }
 </script>
@@ -160,7 +165,7 @@ function closeFocus(event: Event) {
               <select v-model="teamId" class="text-input" :disabled="busy">
                 <option value="">{{ t("common.personal") }}</option>
                 <option v-if="initialTeamId && !teams.mine.some((team) => team.id === initialTeamId)" :value="initialTeamId">{{ t("exportImport.currentTeam") }}</option>
-                <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ team.name }}</option>
+                <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ teamLabel(team, teams.mine) }}</option>
               </select>
             </label>
           </div>
@@ -195,7 +200,7 @@ function closeFocus(event: Event) {
               {{ confirming ? t("common.confirmDelete") : t("templates.deleteTemplate") }}
             </button>
             <button v-if="confirming" type="button" class="btn" :disabled="busy" @click="confirming = false">{{ t("common.cancel") }}</button>
-            <button type="submit" class="btn btn-primary" :disabled="!selected || busy || confirming">{{ t("templates.createDocument") }}</button>
+            <button type="submit" class="btn btn-primary" :disabled="!selected || busy || confirming">{{ creating ? t("share.creating") : t("templates.createDocument") }}</button>
           </footer>
         </form>
       </DialogContent>

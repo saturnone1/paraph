@@ -6,6 +6,7 @@ import { ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import type { NotificationItem, NotificationKind } from "../api/client";
 import { t } from "../i18n";
+import { mentionNames } from "../editor/comment-markdown";
 import { useAuthStore } from "../stores/auth";
 import { notificationsPageSize, useNotificationsStore } from "../stores/notifications";
 import { notificationLabel } from "../utils/notification-labels";
@@ -96,7 +97,7 @@ async function follow(item: NotificationItem) {
                 </span>
                 <strong class="inbox-doc">{{ item.docTitle }}</strong>
                 <AuthorName v-if="item.actorName" class="inbox-actor" :name="item.actorName" :agent="!!item.actorTokenId" />
-                <span v-if="item.excerpt" class="inbox-excerpt">{{ item.excerpt }}</span>
+                <span v-if="item.excerpt" class="inbox-excerpt">{{ mentionNames(item.excerpt) }}</span>
               </span>
               <span v-if="!item.readAt" class="inbox-dot"><span class="sr-only">{{ t("notifications.unread") }}</span></span>
             </button>

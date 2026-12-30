@@ -42,10 +42,13 @@ import {
 import { locale, t } from "../i18n";
 import { localizeMarkdownWarnings, localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
+import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
 import { useTeamsStore } from "../stores/teams";
 import { useSuggestionsStore } from "../stores/suggestions";
+import { preloadEditor } from "../utils/preload";
+import { teamLabel } from "../utils/teams";
 import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
 import FolderDialog, { type FolderAction } from "./FolderDialog.vue";
 import ListActions, { type ListAction } from "./ListActions.vue";
@@ -56,13 +59,14 @@ const auth = useAuthStore();
 const session = useDocSessionStore();
 const palette = usePaletteStore();
 const teams = useTeamsStore();
+const opening = useOpeningStore();
 const space = ref("all");
 const inTrash = computed(() => space.value === "trash");
 const activeTeamId = computed(() => teams.mine.find(team => team.id === space.value)?.id);
 const tabs = computed(() => [
   { id: "all", name: t("common.all") },
   { id: "personal", name: t("common.personal") },
-  ...teams.mine,
+  ...teams.mine.map(team => ({ id: team.id, name: teamLabel(team, teams.mine) })),
   { id: "trash", name: t("common.trash") },
 ]);
 
@@ -431,10 +435,8 @@ async function handleCreateDoc(): Promise<void> {
   creating.value = true;
   errorMessage.value = null;
   try {
-    const created = await createDoc({ title: t("common.untitled"), teamId: activeTeamId.value });
-    if (isMounted) {
-      await router.push({ name: "document", params: { slug: created.slug }, state: { focusEditor: true } });
-    }
+    const teamId = activeTeamId.value;
+    await opening.open(async () => (await createDoc({ title: t("common.untitled"), teamId })).slug);
   } catch (err) {
     errorMessage.value = formatError(err);
   } finally {
@@ -443,7 +445,7 @@ async function handleCreateDoc(): Promise<void> {
 }
 
 const unregisterPalette = palette.registerActions(() => [
-  { id: "new", label: t("palette.newDocument"), icon: Plus, run: handleCreateDoc },
+  { id: "new", label: t("palette.newDocument"), icon: Plus, leavesPage: true, run: handleCreateDoc },
   { id: "new-from-template", label: t("palette.newFromTemplate"), icon: LayoutTemplate,
     run: () => palette.showTemplates(activeTeamId.value) },
 ]);
@@ -479,7 +481,7 @@ async function handleImportDoc(event: Event): Promise<void> {
       throw new Error(message);
     }
     if (isMounted) {
-      await router.push({ name: "document", params: { slug: created.slug }, state: { focusEditor: true } });
+      await opening.open(async () => created.slug);
       if (warnings.length) useSuggestionsStore().notify(localizeMarkdownWarnings(warnings).join(" "));
     }
   } catch (error) {
@@ -796,6 +798,7 @@ onMounted(() => {
     if (initial.folders) folders.value = initial.folders;
     else void refreshFolders();
   }
+  preloadEditor();
   void Promise.all([loadHealth(), loadDocs(canList ? initial.docs : undefined)]);
   if (auth.authenticated) {
     if (initial.teams) teams.mine = initial.teams;

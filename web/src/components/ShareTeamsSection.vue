@@ -13,6 +13,7 @@ import {
 } from "../api/client";
 import { memberCountLabel, roleLabel, t } from "../i18n";
 import { slotClass } from "../utils/presentation";
+import { teamLabel } from "../utils/teams";
 
 const props = defineProps<{ docId: string; canManage: boolean }>();
 const roles = computed<{ value: ShareLinkRole; label: string }[]>(() => [
@@ -109,7 +110,7 @@ function remove(grant: DocTeamGrantRecord) {
         <div class="member-info">
           <span :class="['team-dot', slotClass(grant.colorIndex)]" aria-hidden="true" />
           <div class="member-copy">
-            <div class="member-name">{{ grant.teamName }}</div>
+            <div class="member-name">{{ teamLabel({ id: grant.teamId, name: grant.teamName, slug: grant.teamSlug }, teams) }}</div>
             <div class="member-email">{{ memberCountLabel(grant.memberCount) }}</div>
           </div>
         </div>
@@ -127,7 +128,7 @@ function remove(grant: DocTeamGrantRecord) {
     <form v-if="canManage && choices.length" class="invite-bar share-team-form" @submit.prevent="add">
       <select v-model="teamId" class="role-select" :aria-label="t('share.teamToShareAria')" :disabled="saving">
         <option value="" disabled>{{ t("share.selectTeam") }}</option>
-        <option v-for="team in choices" :key="team.id" :value="team.id">{{ team.name }}</option>
+        <option v-for="team in choices" :key="team.id" :value="team.id">{{ teamLabel(team, teams) }}</option>
       </select>
       <select v-model="role" class="role-select" :aria-label="t('share.teamRoleAria')" :disabled="saving">
         <option v-for="option in roles" :key="option.value" :value="option.value">{{ option.label }}</option>

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Bell, CalendarDays, CheckCheck, FileText, KeyRound, Languages, LayoutTemplate, Moon, Plus, Search, Shield, Sun } from "lucide-vue-next";
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { createDoc, listDocs, type DocRecord } from "../api/client";
 import { t, toggleLocale } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useNotificationsStore } from "../stores/notifications";
+import { useOpeningStore } from "../stores/opening";
 import { paletteShortcut, usePaletteStore, type PaletteAction } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
 
@@ -14,6 +15,7 @@ const palette = usePaletteStore();
 const auth = useAuthStore();
 const inbox = useNotificationsStore();
 const session = useDocSessionStore();
+const opening = useOpeningStore();
 const router = useRouter();
 
 const query = ref("");
@@ -24,20 +26,12 @@ const searchError = ref("");
 const loading = ref(false);
 const actionError = ref("");
 let pendingAction: PaletteAction["run"] | undefined;
-let creating = false;
 
 const resultsQuery = ref<string>();
 const documentsCurrent = computed(() => resultsQuery.value === query.value.trim());
 
-async function newDocument() {
-  if (creating) return;
-  creating = true;
-  try {
-    const doc = await createDoc({ title: t("common.untitled") });
-    await router.push({ name: "document", params: { slug: doc.slug }, state: { focusEditor: true } });
-  } finally {
-    creating = false;
-  }
+function newDocument() {
+  return opening.open(async () => (await createDoc({ title: t("common.untitled") })).slug);
 }
 
 const groups = computed(() => {
@@ -59,7 +53,7 @@ const groups = computed(() => {
     },
   ];
   if (palette.canSearch && !actions.some((action) => action.id === "new")) {
-    actions.push({ id: "new", label: t("palette.newDocument"), icon: Plus, run: newDocument });
+    actions.push({ id: "new", label: t("palette.newDocument"), icon: Plus, leavesPage: true, run: newDocument });
   }
   if (palette.canSearch && !actions.some((action) => action.id === "new-from-template")) {
     actions.push({
@@ -69,7 +63,7 @@ const groups = computed(() => {
   }
   if (palette.canSearch) {
     actions.push({
-      id: "calendar", label: t("palette.openCalendar"), icon: CalendarDays,
+      id: "calendar", label: t("palette.openCalendar"), icon: CalendarDays, leavesPage: true,
       run: async () => { await router.push({ name: "calendar" }); },
     });
     actions.push({
@@ -82,12 +76,12 @@ const groups = computed(() => {
         run: async () => { await inbox.markRead(); },
       });
     }
-    if (!auth.demo) actions.push({ id: "api-tokens", label: t("palette.manageTokens"), icon: KeyRound, run: async () => {
+    if (!auth.demo) actions.push({ id: "api-tokens", label: t("palette.manageTokens"), icon: KeyRound, leavesPage: true, run: async () => {
       await router.push({ name: "api-tokens" });
     } });
   }
   if (auth.user?.isInstanceAdmin) {
-    actions.push({ id: "admin", label: t("palette.openAdmin"), icon: Shield, run: async () => {
+    actions.push({ id: "admin", label: t("palette.openAdmin"), icon: Shield, leavesPage: true, run: async () => {
       await router.push({ name: "admin" });
     } });
   }
@@ -100,6 +94,7 @@ const groups = computed(() => {
         id: `doc-${doc.id}`,
         label: doc.title,
         icon: FileText,
+        leavesPage: true,
         run: async () => { await router.push({ name: "document", params: { slug: doc.slug } }); },
       })),
     },
@@ -157,9 +152,39 @@ watch(() => palette.open, (open) => {
   }
 });
 
-function choose(row: PaletteAction) {
-  pendingAction = row.run;
+async function choose(row: PaletteAction) {
   palette.open = false;
+  if (!row.leavesPage) {
+    pendingAction = row.run;
+    return;
+  }
+  palette.forgetFocus();
+  await nextTick(); // The dialog holds the focus until it is gone.
+  await runAction(row.run);
+}
+
+async function runAction(action: PaletteAction["run"] | undefined) {
+  try {
+    await action?.();
+  } catch (err) {
+    actionError.value = err instanceof Error ? err.message : t("palette.runError");
+  }
+}
+
+/** Continues with what was typed before this dialog was ready. */
+async function takeFocus() {
+  if (!palette.open || !palette.waiting) return;
+  if (!palette.typed.settled(document.activeElement instanceof HTMLElement ? document.activeElement : undefined)) {
+    requestAnimationFrame(takeFocus);
+    return;
+  }
+  query.value = palette.typed.text;
+  palette.typed.reset();
+  input.value?.focus();
+  palette.waiting = false;
+  if (!palette.enterPressed) return;
+  await nextTick();
+  if (activeRow.value) void choose(activeRow.value);
 }
 
 function inputKeydown(event: KeyboardEvent) {
@@ -176,16 +201,12 @@ function inputKeydown(event: KeyboardEvent) {
   event.preventDefault();
 }
 
-async function closeFocus(event: Event) {
+function closeFocus(event: Event) {
   event.preventDefault();
   palette.restoreFocus();
   const action = pendingAction;
   pendingAction = undefined;
-  try {
-    await action?.();
-  } catch (err) {
-    actionError.value = err instanceof Error ? err.message : t("palette.runError");
-  }
+  void runAction(action);
 }
 
 </script>
@@ -195,7 +216,7 @@ async function closeFocus(event: Event) {
     <DialogPortal>
       <DialogOverlay class="palette-overlay" />
       <DialogContent class="palette-dialog"
-        @open-auto-focus="(event) => { event.preventDefault(); input?.focus(); }"
+        @open-auto-focus="(event) => { event.preventDefault(); void takeFocus(); }"
         @close-auto-focus="closeFocus"
       >
         <DialogTitle class="sr-only">{{ t("palette.title") }}</DialogTitle>

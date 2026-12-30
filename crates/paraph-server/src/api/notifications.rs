@@ -186,7 +186,7 @@ impl AppState {
             slug: n.doc.slug.clone(),
             actor: n.actor_name.to_owned(),
             target: n.target,
-            excerpt: n.excerpt.chars().take(240).collect(),
+            excerpt: crate::store::notifications::notification_excerpt(n.excerpt),
             emails,
         };
         enqueue(queue, job, &self.room_hub.metrics);

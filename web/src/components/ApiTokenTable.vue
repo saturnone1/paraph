@@ -64,28 +64,28 @@ async function revokeToken(id: string) {
       </thead>
       <tbody>
         <tr v-for="token in items" :key="token.id">
-          <td v-if="$slots.owner"><slot name="owner" :token="token" /></td>
-          <td>
+          <td v-if="$slots.owner" :data-label="t('common.user')"><slot name="owner" :token="token" /></td>
+          <td :data-label="t('tokens.colToken')">
             <strong>{{ token.name }}</strong>
             <code class="token-detail">{{ token.tokenPrefix }}...</code>
           </td>
-          <td>
+          <td :data-label="t('tokens.colRoleCeiling')">
             <span class="badge token-role">{{ roleLabel(token.roleCeiling) }}</span>
             <span v-if="token.allowAdmin" class="badge badge-warn">{{ t("common.admin") }}</span>
           </td>
-          <td><span class="badge token-scope">{{ scopeLabel(token) }}</span></td>
-          <td v-if="!$slots.owner">
+          <td :data-label="t('tokens.colScope')"><span class="badge token-scope">{{ scopeLabel(token) }}</span></td>
+          <td v-if="!$slots.owner" :data-label="t('tokens.colCreated')">
             <time :datetime="token.createdAt" :title="token.createdAt">{{ formatDate(token.createdAt) }}</time>
           </td>
-          <td>
+          <td :data-label="t('tokens.colLastUsed')">
             <time v-if="token.lastUsedAt" :datetime="token.lastUsedAt" :title="token.lastUsedAt">{{ formatDate(token.lastUsedAt) }}</time>
             <span v-else class="admin-muted">{{ t("common.never") }}</span>
           </td>
-          <td>
+          <td :data-label="t('tokens.colExpires')">
             <time v-if="token.expiresAt" :datetime="token.expiresAt" :title="token.expiresAt">{{ formatDate(token.expiresAt) }}</time>
             <span v-else class="admin-muted">{{ t("common.never") }}</span>
           </td>
-          <td>
+          <td :data-label="t('tokens.colStatus')">
             <span class="badge" :class="token.revokedAt ? '' : 'badge-ok'">
               {{ token.revokedAt ? t("common.revoked") : t("common.active") }}
             </span>

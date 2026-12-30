@@ -2198,8 +2198,14 @@ body,
   cursor: pointer;
 }
 
-.user-suggestion-item:hover {
+.user-suggestion-item:hover,
+.user-suggestion-item[aria-selected="true"] {
   background: var(--bg-subtle);
+}
+
+.user-suggestion-item[aria-selected="true"] {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .user-suggestion-copy {
@@ -4584,6 +4590,46 @@ body,
   .admin-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-team-layout { grid-template-columns: 1fr; }
   .share-team-form { flex-wrap: wrap; }
+  .share-team-form select { flex: 1 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+  .share-team-form select:first-child { flex-basis: 100%; }
+}
+
+/* Each table row becomes a card, with the column name before each value. */
+@media (max-width: 768px) {
+  .admin-table-wrap { overflow-x: visible; }
+  .audit-table-wrap { overflow-x: hidden; }
+  :is(.admin-table, .audit-table) :is(tbody, tr, td) { display: block; }
+  :is(.admin-table, .audit-table) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :is(.admin-table, .audit-table) tr { padding: var(--sp-4) 0; border-bottom: 1px solid var(--border-strong); }
+  .audit-table tr { padding-inline: var(--sp-4); }
+  :is(.admin-table, .audit-table) td {
+    position: relative;
+    min-width: 0;
+    padding: var(--sp-2) 0;
+    border-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+  :is(.admin-table, .audit-table) td:empty { display: none; }
+  :is(.admin-table, .audit-table) td[data-label] { min-height: 28px; padding-left: 6.5rem; }
+  :is(.admin-table, .audit-table) td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 6rem;
+    color: var(--ink-secondary);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .audit-table td[data-label] { padding-left: 5rem; }
+  .audit-table td[data-label]::before { width: 4.5rem; }
+  .admin-table .badge.token-scope { max-width: 100%; }
+  .admin-table pre { max-width: 100%; }
 }
 
 /* === Milestone 10: API Tokens & MCP === */
@@ -5757,4 +5803,58 @@ body,
     min-width: 38px;
     min-height: 38px;
   }
+}
+
+/* === Opening a new document === */
+
+.opening-document {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  z-index: 70;
+  display: grid;
+  gap: var(--sp-3);
+  width: min(440px, calc(100vw - 24px));
+  padding: var(--sp-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-md);
+  transform: translateX(-50%);
+  animation: opening-appear 1ms 200ms both; /* Most documents open before it would show. */
+}
+
+.opening-document p { margin: 0; }
+.opening-document [role="status"] { display: flex; align-items: center; gap: var(--sp-3); }
+
+.opening-document textarea {
+  height: auto;
+  padding-block: var(--sp-3);
+  font-size: 16px;
+  resize: vertical;
+}
+
+.opening-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: opening-turn 800ms linear infinite;
+}
+
+@keyframes opening-appear { from { opacity: 0; } }
+@keyframes opening-turn { to { transform: rotate(360deg); } }
+
+@media (max-width: 768px) {
+  .calendar-day-head { gap: 1px; }
+  .calendar-day-num { min-width: 20px; padding-inline: 2px; }
+  .calendar-day-count { padding-inline: 2px; font-size: 10px; }
+  .calendar-day-count.is-many > span { display: none; }
+  .calendar-day-count.is-many::after { content: "9+"; }
+}
+
+@media (max-width: 350px) {
+  .calendar-day-count { display: none; } /* The dots still show days with documents. */
 }

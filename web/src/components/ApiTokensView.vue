@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { teamLabel } from "../utils/teams";
 import { ArrowLeft, Moon, Sun } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -80,7 +81,7 @@ watch([
   const timer = window.setTimeout(async () => {
     try {
       const options = type === "team"
-        ? (await listTeams({ scope: isAdmin ? "all" : "mine" })).map((team) => ({ id: team.id, label: team.name }))
+        ? (await listTeams({ scope: isAdmin ? "all" : "mine" })).map((team, _, all) => ({ id: team.id, label: teamLabel(team, all) }))
         : (await listDocs({ q: query || undefined, limit: 100 })).items.map((doc) => ({ id: doc.id, label: doc.title }));
       if (!current) return;
       scopeOptions.value = options;

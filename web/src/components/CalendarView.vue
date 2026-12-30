@@ -22,6 +22,7 @@ import {
 import { intlLocale, locale, t } from "../i18n";
 import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
+import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
 import { useTeamsStore } from "../stores/teams";
@@ -41,6 +42,8 @@ import {
 } from "../utils/calendar";
 import { CALENDAR_PAGE_SIZE, loadCalendarDocs, type CalendarLoad } from "../utils/calendar-docs";
 import { formatRelativeTime, initialsFor, slotClass } from "../utils/presentation";
+import { preloadEditor } from "../utils/preload";
+import { teamLabel } from "../utils/teams";
 import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
 import NotificationsBell from "./NotificationsBell.vue";
 
@@ -50,6 +53,7 @@ const auth = useAuthStore();
 const session = useDocSessionStore();
 const teams = useTeamsStore();
 const palette = usePaletteStore();
+const opening = useOpeningStore();
 
 const todayKey = ref(localDateKeyFromDate(new Date()));
 
@@ -287,9 +291,9 @@ function handleDayKeydown(event: KeyboardEvent, cell: CalendarDayCell): void {
   void moveFocusToDate(target);
 }
 
-async function openDocument(slug: string, state?: { focusEditor: string }): Promise<void> {
+async function openDocument(slug: string): Promise<void> {
   await syncUrl();
-  await router.push({ name: "document", params: { slug }, state });
+  await router.push({ name: "document", params: { slug } });
 }
 
 function findJournal(dateKey: string): DocRecord | undefined {
@@ -304,40 +308,46 @@ function journalLabel(dateKey: string, create: string): string {
   return findJournal(dateKey) ? t("calendar.openJournal") : create;
 }
 
+async function createJournal(dateKey: string): Promise<string> {
+  const draft = buildJournalDraft(dateKey, locale.value);
+  const created = await createDoc({
+    title: draft.title,
+    tags: draft.tags,
+    teamId: activeTeamId.value,
+  });
+  try {
+    await importMarkdownRevision(created.id, draft.markdown, "edit");
+  } catch {
+    // Even if initial template seeding fails, still open the newly created dated journal.
+  }
+  return created.slug;
+}
+
 async function openJournalForDate(dateKey: string): Promise<void> {
   if (creating.value) return;
   creating.value = true;
   errorMessage.value = null;
   try {
-    // Another tab may have created the journal. New documents are on the first page.
-    await currentLoad;
-    const recent = await listDocs({ status: "all", limit: CALENDAR_PAGE_SIZE });
-    const known = new Map(docs.value.map((doc) => [doc.id, doc]));
-    for (const doc of recent.items) known.set(doc.id, doc);
-    docs.value = [...known.values()];
-    const existing = findJournal(dateKey);
-    if (!isMounted) return;
-    if (existing) {
-      await openDocument(existing.slug);
-      return;
-    }
-    const draft = buildJournalDraft(dateKey, locale.value);
-    const created = await createDoc({
-      title: draft.title,
-      tags: draft.tags,
-      teamId: activeTeamId.value,
-    });
-    try {
-      await importMarkdownRevision(created.id, draft.markdown, "edit");
-    } catch {
-      // Even if initial template seeding fails, still open the newly created dated journal.
-    }
-    if (isMounted) await openDocument(created.slug, { focusEditor: "firstEmpty" });
+    const known = findJournal(dateKey);
+    if (known) await openDocument(known.slug);
+    else await opening.open(() => findOrCreateJournal(dateKey), "firstEmpty");
   } catch (err) {
     if (isMounted) errorMessage.value = err instanceof Error ? err.message : t("calendar.createFailed");
   } finally {
     if (isMounted) creating.value = false;
   }
+}
+
+async function findOrCreateJournal(dateKey: string): Promise<string> {
+  // Another tab may have created the journal. New documents are on the first page.
+  await currentLoad;
+  const recent = await listDocs({ status: "all", limit: CALENDAR_PAGE_SIZE });
+  const known = new Map(docs.value.map((doc) => [doc.id, doc]));
+  for (const doc of recent.items) known.set(doc.id, doc);
+  docs.value = [...known.values()];
+  const slug = findJournal(dateKey)?.slug ?? await createJournal(dateKey);
+  if (isMounted) await syncUrl();
+  return slug;
 }
 
 function openJournalForSelectedDate(): Promise<void> {
@@ -389,6 +399,7 @@ const unregisterPalette = palette.registerActions(() => [
     id: "calendar-new-journal",
     label: `${t("calendar.newJournal")} (${selectedDateKey.value})`,
     icon: FilePlus2,
+    leavesPage: true,
     run: openJournalForSelectedDate,
   },
   {
@@ -406,6 +417,7 @@ watch(locale, () => {
 onMounted(() => {
   document.title = t("calendar.pageTitle");
   session.setTheme(session.theme);
+  preloadEditor();
   void loadAllDocs();
   clockTimer = setInterval(updateToday, 60_000);
   document.addEventListener("visibilitychange", updateToday);
@@ -580,7 +592,7 @@ onBeforeUnmount(() => {
             >
               <option value="all">{{ t("common.all") }}</option>
               <option value="personal">{{ t("common.personal") }}</option>
-              <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ team.name }}</option>
+              <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ teamLabel(team, teams.mine) }}</option>
             </select>
           </div>
         </div>
@@ -637,8 +649,9 @@ onBeforeUnmount(() => {
                       <span
                         v-if="entriesForCell(cell.dateKey).length > 0"
                         class="calendar-day-count tabular"
+                        :class="{ 'is-many': entriesForCell(cell.dateKey).length > 9 }"
                       >
-                        {{ entriesForCell(cell.dateKey).length }}
+                        <span>{{ entriesForCell(cell.dateKey).length }}</span>
                       </span>
                     </span>
 

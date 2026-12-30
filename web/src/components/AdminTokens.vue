@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { listAdminApiTokens, revokeAdminApiToken } from "../api/client";
 import { useApiTokenList } from "../composables/useApiTokenList";
 import { t } from "../i18n";
+import { localizeSystemName } from "../i18n/translate-server";
 import ApiTokenCopyButton from "./ApiTokenCopyButton.vue";
 import ApiTokenTable from "./ApiTokenTable.vue";
 
@@ -35,7 +36,7 @@ watch(includeRevoked, refresh, { immediate: true });
       </div>
       <ApiTokenTable v-if="items.length" :items="items" :busy="loading || !!error" :revoke="revokeAdminApiToken" @revoked="refresh">
         <template #owner="{ token }">
-          <strong>{{ token.userDisplayName }}</strong>
+          <strong>{{ localizeSystemName(token.userDisplayName) }}</strong>
           <span class="token-detail">{{ token.userEmail }}</span>
         </template>
       </ApiTokenTable>

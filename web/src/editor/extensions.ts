@@ -1,4 +1,5 @@
 import { ParaphImage, type ImageUploadOptions } from "./image-upload";
+import { joinIntoCodeBlock, leaveInlineCode, splitCodeBlock } from "./code-block";
 import { codeHighlightPlugin, codeLanguages } from "./code-highlight";
 import { MathRenderError, renderMath } from "./math";
 import { renderMermaid } from "./mermaid";
@@ -18,7 +19,7 @@ import ListItem from "@tiptap/extension-list-item";
 import OrderedList from "@tiptap/extension-ordered-list";
 import Paragraph from "@tiptap/extension-paragraph";
 import Strike from "@tiptap/extension-strike";
-import { Table } from "@tiptap/extension-table";
+import { createTable, Table } from "@tiptap/extension-table";
 import TableCell from "@tiptap/extension-table-cell";
 import TableHeader from "@tiptap/extension-table-header";
 import TableRow from "@tiptap/extension-table-row";
@@ -872,10 +873,27 @@ export function createParaphEditorExtensions(
     Bold,
     Italic,
     Strike,
-    // Typing continues the code, as it does for bold. Enter or the toggle ends it.
-    Code.extend({ keepOnSplit: false }),
+    // Typing continues the code, as it does for bold. Enter, the right arrow, or the toggle ends it.
+    Code.extend({
+      keepOnSplit: false,
+      excludes: "",
+      addKeyboardShortcuts() {
+        return { ...this.parent?.(), ArrowRight: () => leaveInlineCode(this.editor) };
+      },
+    }),
     CodeBlock.extend({
       marks: "suggestionInsert suggestionDelete",
+      addCommands() {
+        return {
+          ...this.parent?.(),
+          setCodeBlock: (attributes) => ({ state, tr, dispatch, commands }) =>
+            joinIntoCodeBlock(state, tr, dispatch, this.type, attributes) || commands.setNode(this.name, attributes),
+          toggleCodeBlock: (attributes) => ({ state, tr, dispatch, commands }) =>
+            splitCodeBlock(state, tr, dispatch, this.type) ||
+            joinIntoCodeBlock(state, tr, dispatch, this.type, attributes) ||
+            commands.toggleNode(this.name, "paragraph", attributes),
+        };
+      },
       addProseMirrorPlugins() {
         return [...(this.parent?.() ?? []), codeHighlightPlugin()];
       },
@@ -1106,7 +1124,24 @@ export function createParaphEditorExtensions(
           }),
       },
     }),
-    Table.configure({ resizable: false, HTMLAttributes: { class: "doc-table" } }),
+    Table.extend({
+      addCommands() {
+        return {
+          ...this.parent?.(),
+          insertTable: ({ rows = 3, cols = 3, withHeaderRow = true } = {}) => ({ tr, dispatch, editor }) => {
+            // `createTable` puts one cell object in every row. The sync binding tells blocks apart by
+            // object, so copy the table to give each cell its own.
+            const table = editor.schema.nodeFromJSON(createTable(editor.schema, rows, cols, withHeaderRow).toJSON());
+            if (dispatch) {
+              const start = tr.selection.from + 1;
+              tr.replaceSelectionWith(table).scrollIntoView();
+              tr.setSelection(TextSelection.near(tr.doc.resolve(start)));
+            }
+            return true;
+          },
+        };
+      },
+    }).configure({ resizable: false, HTMLAttributes: { class: "doc-table" } }),
     TableRow,
     TableHeader,
     TableCell,

@@ -27,7 +27,7 @@ import {
   TabsRoot,
   TabsTrigger,
 } from "reka-ui";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   addDocMember,
   ApiClientError,
@@ -76,6 +76,8 @@ const inviteRole = ref<ShareLinkRole>("suggest");
 const selectedUserId = ref<string | null>(null);
 const userSuggestions = ref<UserRecord[]>([]);
 const suggestionsOpen = ref<boolean>(false);
+const activeSuggestion = ref(-1);
+const inviteField = ref<HTMLInputElement>();
 const addingMember = ref<boolean>(false);
 const busyMemberUserId = ref<string | null>(null);
 
@@ -305,6 +307,7 @@ function handleInviteInput(): void {
   }
   userSuggestions.value = [];
   suggestionsOpen.value = false;
+  activeSuggestion.value = -1;
   if (query.length === 0) {
     return;
   }
@@ -331,7 +334,8 @@ async function runUserSearch(
     }
     const existingIds = new Set(members.value.map((m) => m.userId));
     userSuggestions.value = found.filter((u) => !existingIds.has(u.id));
-    suggestionsOpen.value = userSuggestions.value.length > 0;
+    activeSuggestion.value = -1;
+    suggestionsOpen.value = userSuggestions.value.length > 0 && document.activeElement === inviteField.value;
   } catch {
     if (isActiveForDoc(targetDocId, sessionSeq) && seq === searchSeq) {
       userSuggestions.value = [];
@@ -348,6 +352,65 @@ function selectSuggestedUser(user: UserRecord): void {
   userSuggestions.value = [];
 }
 
+function showSuggestions(users: UserRecord[]): void {
+  userSuggestions.value = users;
+  activeSuggestion.value = -1;
+  inviteField.value?.focus();
+  suggestionsOpen.value = true;
+}
+
+function moveSuggestion(step: 1 | -1): void {
+  const count = userSuggestions.value.length;
+  if (count === 0) return;
+  suggestionsOpen.value = true;
+  activeSuggestion.value = activeSuggestion.value < 0
+    ? (step > 0 ? 0 : count - 1)
+    : (activeSuggestion.value + step + count) % count;
+  void nextTick(() => document.getElementById(`share-user-${activeSuggestion.value}`)?.scrollIntoView({ block: "nearest" }));
+}
+
+function handleInviteKeydown(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  if (event.key === "ArrowDown") moveSuggestion(1);
+  else if (event.key === "ArrowUp") moveSuggestion(-1);
+  else if (event.key === "Enter" && suggestionsOpen.value) {
+    const user = userSuggestions.value[activeSuggestion.value];
+    if (!user) return;
+    selectSuggestedUser(user);
+  } else return;
+  event.preventDefault();
+}
+
+function handleDialogEscape(event: KeyboardEvent): void {
+  if (!suggestionsOpen.value && !event.isComposing) return;
+  event.preventDefault();
+  suggestionsOpen.value = false;
+}
+
+/** Finds the person the typed text names. Reports why and returns null when it is not exactly one. */
+async function resolveInvitee(raw: string, isCurrent: () => boolean): Promise<{ userId: string } | { email: string } | null> {
+  if (selectedUserId.value) return { userId: selectedUserId.value };
+  if (/^[^\s@]+@[^\s@]+$/.test(raw)) return { email: raw };
+  const found = await searchUsers(raw, 20);
+  if (!isCurrent()) return null;
+  const key = (name: string) => name.normalize("NFC").trim().toLocaleLowerCase();
+  const exact = found.filter((user) =>
+    [user.displayName, localizeSystemName(user.displayName)].some((name) => key(name) === key(raw)));
+  const isMember = (user: UserRecord) => members.value.some((member) => member.userId === user.id);
+  const named = exact.length > 0 ? exact : found;
+  const candidates = named.filter((user) => !isMember(user));
+  if (exact.length === 1 && candidates[0]) return { userId: candidates[0].id };
+  if (candidates.length > 0) {
+    errorMessage.value = t("share.chooseFromList");
+    showSuggestions(candidates);
+  } else if (named.length > 0) {
+    errorMessage.value = t("share.alreadyMember", { name: named.map((user) => localizeSystemName(user.displayName)).join(", ") });
+  } else {
+    errorMessage.value = t("share.userNotFound", { name: raw });
+  }
+  return null;
+}
+
 async function handleAddMember(): Promise<void> {
   const targetDocId = props.docId;
   const sessionSeq = dialogSessionSeq;
@@ -362,10 +425,11 @@ async function handleAddMember(): Promise<void> {
   errorMessage.value = null;
   suggestionsOpen.value = false;
   try {
-    const input = selectedUserId.value
-      ? { userId: selectedUserId.value, role: inviteRole.value }
-      : { email: raw, role: inviteRole.value };
-    await addDocMember(targetDocId, input);
+    // A search still under way must not replace what this one finds.
+    const seq = ++searchSeq;
+    const invitee = await resolveInvitee(raw, () => isActiveForDoc(targetDocId, sessionSeq) && seq === searchSeq);
+    if (!invitee) return;
+    await addDocMember(targetDocId, { ...invitee, role: inviteRole.value });
     if (!isActiveForDoc(targetDocId, sessionSeq)) {
       return;
     }
@@ -653,6 +717,7 @@ onBeforeUnmount(() => {
         class="share-dialog"
         data-testid="share-dialog"
         @open-auto-focus.prevent
+        @escape-key-down="handleDialogEscape"
       >
         <div class="dialog-head">
           <div class="dialog-head-copy">
@@ -723,8 +788,14 @@ onBeforeUnmount(() => {
               <form class="invite-bar" @submit.prevent="handleAddMember">
                 <div class="invite-input-wrap">
                   <input
+                    ref="inviteField"
                     v-model="inviteInput"
                     type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    :aria-expanded="suggestionsOpen && userSuggestions.length > 0"
+                    aria-controls="share-user-options"
+                    :aria-activedescendant="suggestionsOpen && activeSuggestion >= 0 ? `share-user-${activeSuggestion}` : undefined"
                     class="text-input"
                     :placeholder="t('share.invitePlaceholder')"
                     :aria-label="t('share.inviteAria')"
@@ -732,21 +803,29 @@ onBeforeUnmount(() => {
                     data-testid="share-invite-input"
                     @input="handleInviteInput"
                     @focus="suggestionsOpen = userSuggestions.length > 0"
+                    @blur="suggestionsOpen = false"
+                    @keydown="handleInviteKeydown"
                   />
                   <div
                     v-if="suggestionsOpen && userSuggestions.length > 0"
+                    id="share-user-options"
                     class="user-suggestions-menu"
                     role="listbox"
+                    :aria-label="t('share.suggestionsAria')"
                     data-testid="share-user-suggestions"
                   >
                     <button
-                      v-for="user in userSuggestions"
+                      v-for="(user, index) in userSuggestions"
+                      :id="`share-user-${index}`"
                       :key="user.id"
                       type="button"
+                      tabindex="-1"
+                      :aria-selected="index === activeSuggestion"
                       class="user-suggestion-item"
                       role="option"
                       :data-user-email="user.email"
-                      @mousedown.prevent="selectSuggestedUser(user)"
+                      @mousedown.prevent
+                      @click="selectSuggestedUser(user)"
                     >
                       <span
                         :class="['avatar', 'doc-owner-avatar', slotClass(user.colorIndex)]"
@@ -824,7 +903,7 @@ onBeforeUnmount(() => {
                       <select
                         :value="member.role"
                         class="role-select role-select-sm"
-                        :aria-label="t('share.memberRoleAria', { name: member.displayName })"
+                        :aria-label="t('share.memberRoleAria', { name: localizeSystemName(member.displayName) })"
                         :disabled="busyMemberUserId === member.userId"
                         data-testid="member-role-select"
                         :data-user-email="member.email"
@@ -840,7 +919,7 @@ onBeforeUnmount(() => {
                         type="button"
                         class="row-action-btn row-action-danger"
                         :title="t('share.removeMember')"
-                        :aria-label="t('share.removeMemberAria', { name: member.displayName })"
+                        :aria-label="t('share.removeMemberAria', { name: localizeSystemName(member.displayName) })"
                         :disabled="busyMemberUserId === member.userId"
                         data-testid="btn-remove-member"
                         :data-user-email="member.email"
@@ -1092,17 +1171,17 @@ onBeforeUnmount(() => {
                       data-testid="audit-log-row"
                       :data-audit-action="entry.action"
                     >
-                      <td class="tabular audit-time-cell">
+                      <td class="tabular audit-time-cell" :data-label="t('share.colTime')">
                         {{ formatTimestamp(entry.occurredAt) }}
                       </td>
-                      <td>
+                      <td :data-label="t('share.colAction')">
                         <span class="audit-action-label" :title="entry.action">{{ localizeAuditAction(entry.action) }}</span>
                       </td>
-                      <td>
+                      <td :data-label="t('share.colActor')">
                         <AuthorName :name="formatAuditActor(entry)" :agent="!!entry.actorTokenId" />
                         <template v-if="entry.actorDisplayName && entry.actorEmail"> ({{ entry.actorEmail }})</template>
                       </td>
-                      <td class="audit-details-cell">
+                      <td class="audit-details-cell" :data-label="t('share.colDetails')">
                         {{ formatAuditDetails(entry) }}
                       </td>
                     </tr>

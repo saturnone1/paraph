@@ -527,6 +527,14 @@ export function localizeSystemName(name: string): string {
 }
 
 const KO_AUDIT_ACTIONS: Readonly<Record<string, string>> = {
+  "approval.requested": "검토 요청",
+  "approval.submitted": "검토 결정",
+  "comment.create": "댓글 작성",
+  "comment.reply": "댓글 답글",
+  "comment.edit": "댓글 수정",
+  "comment.delete": "댓글 삭제",
+  "comment.resolve": "댓글 해결",
+  "comment.reopen": "댓글 다시 열기",
   "comment.reanchor": "댓글 위치 재지정",
   "export.all": "전체 문서 내보내기",
   "review.approved": "검토 승인",

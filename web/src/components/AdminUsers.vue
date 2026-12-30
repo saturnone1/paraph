@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { initialsFor, slotClass } from "../utils/presentation";
+import { teamLabel } from "../utils/teams";
 
 const auth = useAuthStore();
 const users = ref<AdminUserRecord[]>([]);
@@ -122,14 +123,14 @@ function revokeSessions(user: AdminUserRecord) {
                 <div><strong>{{ localizeSystemName(user.displayName) }}</strong><div class="member-email">{{ user.email }}</div></div>
               </div>
             </td>
-            <td><span class="badge">{{ authLabel(user.authMethod) }}</span></td>
-            <td><div class="admin-chips">
+            <td :data-label="t('admin.colAuth')"><span class="badge">{{ authLabel(user.authMethod) }}</span></td>
+            <td :data-label="t('admin.colTeams')"><span v-if="!user.teams.length" class="admin-muted">{{ t("common.none") }}</span><div v-else class="admin-chips">
               <span v-for="team in user.teams" :key="team.id" class="badge team-chip">
-                <span :class="['team-dot', slotClass(team.colorIndex)]" aria-hidden="true" />{{ team.name }}
+                <span :class="['team-dot', slotClass(team.colorIndex)]" aria-hidden="true" />{{ teamLabel(team, user.teams) }}
               </span>
             </div></td>
-            <td class="tabular">{{ user.activeSessionCount }}</td>
-            <td>
+            <td class="tabular" :data-label="t('admin.colActiveSessions')">{{ user.activeSessionCount }}</td>
+            <td :data-label="t('admin.colInstanceAdmin')">
               <button type="button" class="btn btn-sm" role="switch" :aria-checked="user.isInstanceAdmin"
                 :aria-label="t('admin.instanceAdminAria', { name: localizeSystemName(user.displayName) })" :disabled="busy || loading"
                 @click="toggleAdmin(user)">{{ user.isInstanceAdmin ? t("common.on") : t("common.off") }}</button>

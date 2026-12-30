@@ -5,6 +5,7 @@ export {
   type LoroSyncPluginState,
 } from "./sync-plugin-key";
 export {
+  containerIdAt,
   createNodeFromLoroObj,
   getSuggestionBlock,
   updateLoroToPmState,
