@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Search } from "lucide-vue-next";
+import { t } from "../i18n";
 import { paletteShortcut, usePaletteStore } from "../stores/palette";
 
 const palette = usePaletteStore();
@@ -10,7 +11,7 @@ const palette = usePaletteStore();
     v-if="palette.available"
     type="button"
     class="btn btn-ghost palette-trigger"
-    aria-label="Open command palette"
+    :aria-label="t('palette.triggerAria')"
     aria-keyshortcuts="Control+K Meta+K"
     data-testid="open-command-palette"
     @click="palette.show($event.currentTarget)"

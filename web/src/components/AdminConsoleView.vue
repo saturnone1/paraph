@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ArrowLeft, Moon, Sun } from "lucide-vue-next";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { fetchAdminOverview, type AdminOverview } from "../api/client";
+import { intlLocale, locale, t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
 import AdminAuditLogs from "./AdminAuditLogs.vue";
@@ -19,25 +20,29 @@ const activeTab = ref("overview");
 const overview = ref<AdminOverview>();
 const authError = ref("");
 const overviewError = ref("");
-const tabs = [
-  { id: "overview", label: "Overview" },
-  { id: "users", label: "Users & Sessions" },
-  { id: "teams", label: "Teams & OIDC" },
-  { id: "audit", label: "Audit Logs" },
-  { id: "tokens", label: "Tokens & MCP" },
-  { id: "webhooks", label: "Webhooks" },
-];
+const tabs = computed(() => [
+  { id: "overview", label: t("admin.tabOverview") },
+  { id: "users", label: t("admin.tabUsers") },
+  { id: "teams", label: t("admin.tabTeams") },
+  { id: "audit", label: t("admin.tabAudit") },
+  { id: "tokens", label: t("admin.tabTokens") },
+  { id: "webhooks", label: t("admin.tabWebhooks") },
+]);
 
 async function loadAuth() {
   try {
     await auth.loadMe();
   } catch (err) {
-    authError.value = err instanceof Error ? err.message : "Could not check your session.";
+    authError.value = err instanceof Error ? err.message : t("admin.errSession");
   }
 }
 
+watch(locale, () => {
+  document.title = t("admin.pageTitle");
+});
+
 onMounted(() => {
-  document.title = "Admin Console · Paraph";
+  document.title = t("admin.pageTitle");
   session.setTheme(session.theme);
   void loadAuth();
 });
@@ -55,7 +60,7 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
     const data = await fetchAdminOverview();
     if (current) overview.value = data;
   } catch (err) {
-    if (current) overviewError.value = err instanceof Error ? err.message : "Could not load the overview.";
+    if (current) overviewError.value = err instanceof Error ? err.message : t("admin.errOverview");
   }
 }, { immediate: true });
 </script>
@@ -69,12 +74,12 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
           <span>Paraph</span>
         </span>
         <span class="crumb-sep">/</span>
-        <span class="home-crumb">Admin</span>
+        <span class="home-crumb">{{ t("common.admin") }}</span>
       </div>
       <div class="header-right">
-        <RouterLink to="/" class="btn btn-ghost"><ArrowLeft :size="14" /> Documents</RouterLink>
+        <RouterLink to="/" class="btn btn-ghost"><ArrowLeft :size="14" /> {{ t("common.documents") }}</RouterLink>
         <button type="button" class="btn btn-ghost btn-icon"
-          :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
           @click="session.toggleTheme()">
           <Moon v-if="session.theme === 'light'" :size="14" />
           <Sun v-else :size="14" />
@@ -82,16 +87,16 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
       </div>
     </header>
     <main class="admin-wrap">
-      <h1 class="home-title">Admin console</h1>
+      <h1 class="home-title">{{ t("admin.consoleTitle") }}</h1>
       <p v-if="authError" class="docs-error-banner" role="alert">{{ authError }}</p>
-      <p v-else-if="!auth.loaded" class="admin-muted" role="status">Checking access...</p>
+      <p v-else-if="!auth.loaded" class="admin-muted" role="status">{{ t("admin.checkingAccess") }}</p>
       <section v-else-if="!auth.user?.isInstanceAdmin" class="admin-card">
-        <h2>Access denied</h2>
-        <p>Only instance admins can open the admin console.</p>
-        <RouterLink to="/" class="btn">Back to documents</RouterLink>
+        <h2>{{ t("admin.accessDenied") }}</h2>
+        <p>{{ t("admin.accessDeniedBody") }}</p>
+        <RouterLink to="/" class="btn">{{ t("common.backToDocuments") }}</RouterLink>
       </section>
       <TabsRoot v-else v-model="activeTab" class="admin-tabs">
-        <TabsList class="share-tabs-list admin-tabs-list" aria-label="Admin console sections">
+        <TabsList class="share-tabs-list admin-tabs-list" :aria-label="t('admin.sectionsAria')">
           <TabsTrigger v-for="tab in tabs" :key="tab.id" :value="tab.id" class="share-tab-trigger">
             {{ tab.label }}
           </TabsTrigger>
@@ -101,25 +106,25 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
           <p v-if="overviewError" class="docs-error-banner" role="alert">{{ overviewError }}</p>
           <template v-else-if="overview">
             <dl class="admin-kpis">
-              <div class="admin-card"><dt>Users</dt><dd>{{ overview.userCount.toLocaleString() }}</dd></div>
-              <div class="admin-card"><dt>Active sessions</dt><dd>{{ overview.activeSessionCount.toLocaleString() }}</dd></div>
-              <div class="admin-card"><dt>Documents</dt><dd>{{ overview.docCount.toLocaleString() }}</dd></div>
-              <div class="admin-card"><dt>Teams</dt><dd>{{ overview.teamCount.toLocaleString() }}</dd></div>
+              <div class="admin-card"><dt>{{ t("admin.kpiUsers") }}</dt><dd>{{ overview.userCount.toLocaleString(intlLocale()) }}</dd></div>
+              <div class="admin-card"><dt>{{ t("admin.kpiActiveSessions") }}</dt><dd>{{ overview.activeSessionCount.toLocaleString(intlLocale()) }}</dd></div>
+              <div class="admin-card"><dt>{{ t("admin.kpiDocuments") }}</dt><dd>{{ overview.docCount.toLocaleString(intlLocale()) }}</dd></div>
+              <div class="admin-card"><dt>{{ t("admin.kpiTeams") }}</dt><dd>{{ overview.teamCount.toLocaleString(intlLocale()) }}</dd></div>
             </dl>
             <section class="admin-card">
-              <h2>Auth &amp; OIDC</h2>
+              <h2>{{ t("admin.authOidcHeading") }}</h2>
               <dl class="admin-facts">
-                <div><dt>OIDC provider</dt><dd>{{ overview.oidcEnabled ? overview.oidcDisplayName || "Enabled" : "Disabled" }}</dd></div>
-                <div><dt>Groups claim</dt><dd>{{ overview.oidcGroupsClaim || "Unset" }}</dd></div>
-                <div><dt>Admin groups</dt><dd>{{ overview.oidcAdminGroups.join(", ") || "None" }}</dd></div>
-                <div><dt>Sync groups to teams</dt><dd>{{ overview.oidcSyncGroupsToTeams ? "On" : "Off" }}</dd></div>
-                <div><dt>Local authentication</dt><dd>{{ overview.localAuthEnabled ? "Enabled" : "Disabled" }}</dd></div>
-                <div><dt>Dev open access</dt><dd>{{ overview.devOpenAccess ? "Enabled" : "Disabled" }}</dd></div>
-                <div><dt>Database</dt><dd>{{ overview.dbBackend === "postgres" ? "PostgreSQL" : "SQLite" }}</dd></div>
+                <div><dt>{{ t("admin.oidcProvider") }}</dt><dd>{{ overview.oidcEnabled ? overview.oidcDisplayName || t("common.enabled") : t("common.disabled") }}</dd></div>
+                <div><dt>{{ t("admin.groupsClaim") }}</dt><dd>{{ overview.oidcGroupsClaim || t("admin.unset") }}</dd></div>
+                <div><dt>{{ t("admin.adminGroups") }}</dt><dd>{{ overview.oidcAdminGroups.join(", ") || t("common.none") }}</dd></div>
+                <div><dt>{{ t("admin.syncGroupsToTeams") }}</dt><dd>{{ overview.oidcSyncGroupsToTeams ? t("common.on") : t("common.off") }}</dd></div>
+                <div><dt>{{ t("admin.localAuth") }}</dt><dd>{{ overview.localAuthEnabled ? t("common.enabled") : t("common.disabled") }}</dd></div>
+                <div><dt>{{ t("admin.devOpenAccess") }}</dt><dd>{{ overview.devOpenAccess ? t("common.enabled") : t("common.disabled") }}</dd></div>
+                <div><dt>{{ t("admin.database") }}</dt><dd>{{ overview.dbBackend === "postgres" ? "PostgreSQL" : "SQLite" }}</dd></div>
               </dl>
             </section>
           </template>
-          <p v-else class="admin-muted" role="status">Loading overview...</p>
+          <p v-else class="admin-muted" role="status">{{ t("admin.loadingOverview") }}</p>
         </TabsContent>
         <TabsContent value="users" class="admin-panel"><AdminUsers v-if="activeTab === 'users'" /></TabsContent>
         <TabsContent value="teams" class="admin-panel"><AdminTeams v-if="activeTab === 'teams'" /></TabsContent>

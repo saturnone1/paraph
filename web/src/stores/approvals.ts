@@ -1,6 +1,7 @@
 import { hapticSuccess, hapticWarning } from "../mobile/native";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
+import { t } from "../i18n";
 import {
   ApiClientError, getApprovalDiff, listApprovals, listDocMembers, requestDocReview, submitApproval,
   type ApprovalDecision, type ApprovalReport, type DiffBlock, type DocMemberRecord, type RequestDocReviewInput,
@@ -20,17 +21,19 @@ export const useApprovalsStore = defineStore("approvals", () => {
   const reviewers = computed(() => report.value?.reviewers ?? []);
   const signed = computed(() => reviewers.value.filter((reviewer) => reviewer.status === "approved").length);
   const label = computed(() => {
-    const count = `${signed.value}/${reviewers.value.length}`;
+    const params = { signed: signed.value, total: reviewers.value.length };
     switch (reviewStatus.value) {
-      case "in_review": return `In review ${count}`;
-      case "approved": return `Approved ${count}`;
+      case "in_review": return t("review.labelInReview", params);
+      case "approved": return t("review.labelApproved", params);
       case "approved_outdated": {
         const freshness = report.value?.freshness;
-        if (freshness?.status !== "outdated") return "Approved (outdated)";
-        return `Approved (outdated · +${freshness.editCount} ${freshness.editCount === 1 ? "edit" : "edits"})`;
+        if (freshness?.status !== "outdated") return t("review.labelApprovedOutdated");
+        return freshness.editCount === 1
+          ? t("review.labelApprovedOutdatedOne")
+          : t("review.labelApprovedOutdatedMany", { count: freshness.editCount });
       }
-      case "changes_requested": return "Changes requested";
-      case "draft": return "Draft";
+      case "changes_requested": return t("review.labelChangesRequested");
+      case "draft": return t("review.labelDraft");
     }
   });
 
@@ -72,7 +75,7 @@ export const useApprovalsStore = defineStore("approvals", () => {
         if (error.value === previousError) error.value = "";
       }
     } catch (err) {
-      if (request === reportRequest) error.value = err instanceof Error ? err.message : "Could not load reviewers.";
+      if (request === reportRequest) error.value = err instanceof Error ? err.message : t("review.errLoadReviewers");
     } finally {
       if (request === reportRequest) loading.value = false;
     }
@@ -85,7 +88,7 @@ export const useApprovalsStore = defineStore("approvals", () => {
       const items = await listDocMembers(docId);
       if (token === generation) members.value = items;
     } catch (err) {
-      if (token === generation) memberError.value = err instanceof Error ? err.message : "Could not load document members.";
+      if (token === generation) memberError.value = err instanceof Error ? err.message : t("review.errLoadMembers");
     }
   }
 
@@ -108,7 +111,7 @@ export const useApprovalsStore = defineStore("approvals", () => {
       const blocks = await getApprovalDiff(docId, revision.value);
       if (request === diffRequest) diff.value = blocks;
     } catch (err) {
-      if (request === diffRequest) error.value = err instanceof Error ? err.message : "Could not load the approval diff.";
+      if (request === diffRequest) error.value = err instanceof Error ? err.message : t("review.errLoadDiff");
     } finally {
       if (request === diffRequest) loadingDiff.value = false;
     }
@@ -150,16 +153,16 @@ export const useApprovalsStore = defineStore("approvals", () => {
         showDiff.value = true;
         onApprovalUpdated(docId);
       } else if (err instanceof ApiClientError && err.code === "REVIEW_NOT_REQUESTED") {
-        error.value = "You can submit a decision once an editor requests your review.";
+        error.value = t("review.errNotRequested");
       } else if (err instanceof ApiClientError && err.code === "INVALID_REVIEWER") {
-        error.value = "Each reviewer needs comment access or higher. Check the reviewer list and try again.";
+        error.value = t("review.errInvalidReviewer");
         void loadMembers(docId);
       } else if (err instanceof ApiClientError && err.status === 403) {
         error.value = operation.kind === "request"
-          ? "You no longer have permission to request review."
-          : "You are no longer eligible to submit a review for this document.";
+          ? t("review.errNoPermissionRequest")
+          : t("review.errNotEligibleDecide");
       } else {
-        error.value = err instanceof Error ? err.message : "Could not save the review.";
+        error.value = err instanceof Error ? err.message : t("review.errSave");
       }
       return false;
     } finally {

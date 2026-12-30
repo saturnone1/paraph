@@ -15,6 +15,8 @@ import type {
   EditorInteractionMode,
   LoroDocType,
 } from "loro-prosemirror";
+import { t } from "../i18n";
+import { localizeApiError } from "../i18n/translate-server";
 import { apiFetch, HTTPS_REQUIRED, isNativeMobile, openSocket, probeServer, resolveWsUrl, shareApiDownload } from "../mobile/native";
 import {
   clampModeForRole,
@@ -370,17 +372,18 @@ export function parseApiError(raw: unknown, status: number): ApiClientError {
       typeof errObj["code"] === "string" && errObj["code"].length > 0
         ? errObj["code"]
         : `HTTP_${status}`;
-    const message =
+    const rawMessage =
       typeof errObj["message"] === "string" && errObj["message"].length > 0
         ? errObj["message"]
-        : `Request failed with status ${status}`;
+        : "";
     if (code === "DEMO_FULL") window.dispatchEvent(new Event("paraph:demo-full"));
-    return new ApiClientError(status, code, message);
+    return new ApiClientError(status, code, localizeApiError(code, status, rawMessage));
   }
+  const code = `HTTP_${status}`;
   return new ApiClientError(
     status,
-    `HTTP_${status}`,
-    `Request failed with status ${status}`,
+    code,
+    localizeApiError(code, status, ""),
   );
 }
 
@@ -942,13 +945,13 @@ export async function checkNativeServer(base: string): Promise<HealthInfo> {
     probeServer(base, "/api/v1/health"),
   ]);
   if (!liveness.ok || (await liveness.text()).trim() !== "ok") {
-    throw new Error("The server did not return a Paraph health check.");
+    throw new Error(t("connect.invalidHealth"));
   }
   const raw: unknown = await health.json();
   if (!health.ok) throw parseApiError(raw, health.status);
-  if (!isRecord(raw)) throw new Error("The server returned an invalid health check.");
+  if (!isRecord(raw)) throw new Error(t("connect.invalidHealthFormat"));
   const status = parseHealthInfo(raw.data);
-  if (status.status !== "ok") throw new Error("The Paraph server is unavailable.");
+  if (status.status !== "ok") throw new Error(t("connect.serverUnavailable"));
   return status;
 }
 
@@ -975,7 +978,7 @@ export async function redeemNativeShare(path: string): Promise<string> {
     const target = response.headers.get("location") ?? "";
     if (/^\/d\/[a-zA-Z0-9_-]+$/.test(target) ||
         target === "/link-password" || target === "/login?next=/s/resume&oidc=required") return target;
-    throw new Error("The server returned an invalid share link destination.");
+    throw new Error(t("connect.invalidShareDest"));
   }
   const raw: unknown = await response.json().catch(() => null);
   throw parseApiError(raw, response.status);

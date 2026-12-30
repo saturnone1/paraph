@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends ApiTokenRecord">
 import { ref } from "vue";
 import type { ApiTokenRecord } from "../api/client";
+import { formatLocalizedDate, roleLabel, t } from "../i18n";
 
 const props = defineProps<{
   items: T[];
@@ -15,18 +16,16 @@ type Revocation =
   | { id: string; phase: "error"; message: string };
 
 const revocation = ref<Revocation>();
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 function formatDate(iso: string) {
-  const time = Date.parse(iso);
-  return Number.isNaN(time) ? iso : dateFormat.format(time);
+  return formatLocalizedDate(iso, { dateStyle: "medium" });
 }
 
 function scopeLabel(token: ApiTokenRecord) {
   switch (token.scopeType) {
-    case "all": return "All docs";
-    case "team": return token.scopeTeamName ? `Team: ${token.scopeTeamName}` : "Team";
-    case "doc": return token.scopeDocTitle ? `Doc: ${token.scopeDocTitle}` : "Document";
+    case "all": return t("tokens.scopeAll");
+    case "team": return token.scopeTeamName ? t("tokens.scopeTeamNamed", { name: token.scopeTeamName }) : t("common.team");
+    case "doc": return token.scopeDocTitle ? t("tokens.scopeDocNamed", { title: token.scopeDocTitle }) : t("common.document");
   }
 }
 
@@ -34,14 +33,14 @@ async function revokeToken(id: string) {
   revocation.value = { id, phase: "pending" };
   try {
     const result = await props.revoke(id);
-    if (!result.revoked) throw new Error("The token could not be revoked.");
+    if (!result.revoked) throw new Error(t("tokens.errCannotRevoke"));
     revocation.value = undefined;
     emit("revoked", id);
   } catch (err) {
     revocation.value = {
       id,
       phase: "error",
-      message: err instanceof Error ? err.message : "Could not revoke the token.",
+      message: err instanceof Error ? err.message : t("tokens.errRevoke"),
     };
   }
 }
@@ -52,15 +51,15 @@ async function revokeToken(id: string) {
     <table class="admin-table token-table tabular">
       <thead>
         <tr>
-          <th v-if="$slots.owner" scope="col">User</th>
-          <th scope="col">Token</th>
-          <th scope="col">Role ceiling</th>
-          <th scope="col">Scope</th>
-          <th v-if="!$slots.owner" scope="col">Created</th>
-          <th scope="col">Last used</th>
-          <th scope="col">Expires</th>
-          <th scope="col">Status</th>
-          <th scope="col"><span class="sr-only">Actions</span></th>
+          <th v-if="$slots.owner" scope="col">{{ t("common.user") }}</th>
+          <th scope="col">{{ t("tokens.colToken") }}</th>
+          <th scope="col">{{ t("tokens.colRoleCeiling") }}</th>
+          <th scope="col">{{ t("tokens.colScope") }}</th>
+          <th v-if="!$slots.owner" scope="col">{{ t("tokens.colCreated") }}</th>
+          <th scope="col">{{ t("tokens.colLastUsed") }}</th>
+          <th scope="col">{{ t("tokens.colExpires") }}</th>
+          <th scope="col">{{ t("tokens.colStatus") }}</th>
+          <th scope="col"><span class="sr-only">{{ t("common.actions") }}</span></th>
         </tr>
       </thead>
       <tbody>
@@ -71,8 +70,8 @@ async function revokeToken(id: string) {
             <code class="token-detail">{{ token.tokenPrefix }}...</code>
           </td>
           <td>
-            <span class="badge token-role">{{ token.roleCeiling }}</span>
-            <span v-if="token.allowAdmin" class="badge badge-warn">Admin</span>
+            <span class="badge token-role">{{ roleLabel(token.roleCeiling) }}</span>
+            <span v-if="token.allowAdmin" class="badge badge-warn">{{ t("common.admin") }}</span>
           </td>
           <td><span class="badge token-scope">{{ scopeLabel(token) }}</span></td>
           <td v-if="!$slots.owner">
@@ -80,29 +79,29 @@ async function revokeToken(id: string) {
           </td>
           <td>
             <time v-if="token.lastUsedAt" :datetime="token.lastUsedAt" :title="token.lastUsedAt">{{ formatDate(token.lastUsedAt) }}</time>
-            <span v-else class="admin-muted">Never</span>
+            <span v-else class="admin-muted">{{ t("common.never") }}</span>
           </td>
           <td>
             <time v-if="token.expiresAt" :datetime="token.expiresAt" :title="token.expiresAt">{{ formatDate(token.expiresAt) }}</time>
-            <span v-else class="admin-muted">Never</span>
+            <span v-else class="admin-muted">{{ t("common.never") }}</span>
           </td>
           <td>
             <span class="badge" :class="token.revokedAt ? '' : 'badge-ok'">
-              {{ token.revokedAt ? "Revoked" : "Active" }}
+              {{ token.revokedAt ? t("common.revoked") : t("common.active") }}
             </span>
           </td>
           <td>
             <template v-if="!token.revokedAt">
               <div v-if="revocation?.id === token.id" class="token-revoke">
-                <span v-if="revocation.phase === 'pending'" role="status">Revoking...</span>
+                <span v-if="revocation.phase === 'pending'" role="status">{{ t("tokens.revoking") }}</span>
                 <template v-else>
                   <span v-if="revocation.phase === 'error'" class="admin-danger" role="alert">{{ revocation.message }}</span>
-                  <span v-else>Revoke this token?</span>
+                  <span v-else>{{ t("tokens.confirmRevoke") }}</span>
                   <div class="admin-actions">
                     <button type="button" class="btn btn-sm admin-danger" :disabled="busy" @click="revokeToken(token.id)">
-                      Confirm
+                      {{ t("common.confirm") }}
                     </button>
-                    <button type="button" class="btn btn-sm btn-ghost" @click="revocation = undefined">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-ghost" @click="revocation = undefined">{{ t("common.cancel") }}</button>
                   </div>
                 </template>
               </div>
@@ -110,10 +109,10 @@ async function revokeToken(id: string) {
                 v-else
                 type="button"
                 class="btn btn-sm btn-ghost"
-                :aria-label="`Revoke ${token.name}`"
+                :aria-label="t('tokens.revokeAria', { name: token.name })"
                 :disabled="busy || revocation?.phase === 'pending'"
                 @click="revocation = { id: token.id, phase: 'confirm' }"
-              >Revoke</button>
+              >{{ t("share.revoke") }}</button>
             </template>
           </td>
         </tr>

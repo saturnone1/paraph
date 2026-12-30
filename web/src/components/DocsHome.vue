@@ -38,6 +38,8 @@ import {
   trashDoc,
   updateDocMeta,
 } from "../api/client";
+import { locale, t } from "../i18n";
+import { localizeMarkdownWarnings } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
@@ -57,10 +59,10 @@ const space = ref("all");
 const inTrash = computed(() => space.value === "trash");
 const activeTeamId = computed(() => teams.mine.find(team => team.id === space.value)?.id);
 const tabs = computed(() => [
-  { id: "all", name: "All" },
-  { id: "personal", name: "Personal" },
+  { id: "all", name: t("common.all") },
+  { id: "personal", name: t("common.personal") },
   ...teams.mine,
-  { id: "trash", name: "Trash" },
+  { id: "trash", name: t("common.trash") },
 ]);
 
 function selectSpace(id: string) {
@@ -158,28 +160,28 @@ const folderAction = ref<FolderAction | null>(null);
 
 function folderActions(folder: Folder): ListAction[] {
   return [
-    { label: "New subfolder", icon: FolderPlus, run: () => {
+    { label: t("home.newSubfolder"), icon: FolderPlus, run: () => {
       folderAction.value = { kind: "New folder", parentId: folder.id, teamId: folder.teamId };
     } },
-    { label: "Rename folder", icon: Pencil, run: () => { folderAction.value = { kind: "Rename folder", folder }; } },
-    { label: "Move folder", icon: FolderInput, run: () => { folderAction.value = { kind: "Move folder", folder }; } },
-    { label: "Delete folder", icon: Trash2, danger: true, run: () => { folderAction.value = { kind: "Delete folder", folder }; } },
+    { label: t("home.renameFolder"), icon: Pencil, run: () => { folderAction.value = { kind: "Rename folder", folder }; } },
+    { label: t("home.moveFolder"), icon: FolderInput, run: () => { folderAction.value = { kind: "Move folder", folder }; } },
+    { label: t("home.deleteFolder"), icon: Trash2, danger: true, run: () => { folderAction.value = { kind: "Delete folder", folder }; } },
   ];
 }
 
 function documentActions(doc: DocRecord): ListAction[] {
   const actions: ListAction[] = [];
   if (canFile(doc)) actions.push({
-    label: "Move to folder", icon: FolderInput, run: () => {
+    label: t("home.moveToFolder"), icon: FolderInput, run: () => {
       folderAction.value = { kind: "Move to folder", docId: doc.id, folderId: doc.folderId, teamId: doc.teamId, ownerId: doc.ownerId };
     },
   });
   actions.push(
-    { label: "Rename document", icon: Pencil, testId: "btn-doc-rename", run: () => startRename(doc) },
-    { label: "Edit tags", icon: Tag, testId: "btn-doc-tags", run: () => handleTagPopoverOpen(doc, true) },
+    { label: t("home.renameDoc"), icon: Pencil, testId: "btn-doc-rename", run: () => startRename(doc) },
+    { label: t("home.editTags"), icon: Tag, testId: "btn-doc-tags", run: () => handleTagPopoverOpen(doc, true) },
   );
   if (canManageDoc(doc)) actions.push({
-    label: "Move to trash", icon: Trash2, testId: "btn-doc-trash", danger: true, run: () => handleTrashDoc(doc),
+    label: t("home.moveToTrash"), icon: Trash2, testId: "btn-doc-trash", danger: true, run: () => handleTrashDoc(doc),
   });
   return actions;
 }
@@ -220,7 +222,7 @@ const groups = computed(() => {
   return [...scopes].map(teamId => {
     const rows: Row[] = [];
     const name = teamId ? teams.mine.find(t => t.id === teamId)?.name ??
-      docs.value.find(d => d.teamId === teamId)?.teamName ?? "Team" : "Personal";
+      docs.value.find(d => d.teamId === teamId)?.teamName ?? t("common.team") : t("common.personal");
     function branch(folder: Folder, depth: number) {
       const count = counts.get(folder.id) ?? 0;
       if (filtering.value && !count) return;
@@ -252,18 +254,19 @@ async function folderSaved() {
   await Promise.all([refreshFolders(), loadDocs()]);
 }
 
-const statuses = {
-  all: "Any status",
-  draft: "Draft",
-  in_review: "In review",
-  approved: "Approved",
-  approved_outdated: "Approval outdated",
-  changes_requested: "Changes requested",
-} satisfies Record<Exclude<DocStatusFilter, "trash">, string>;
+const statuses = computed<Record<Exclude<DocStatusFilter, "trash">, string>>(() => ({
+  all: t("status.all"),
+  draft: t("status.draft"),
+  in_review: t("status.in_review"),
+  approved: t("status.approved"),
+  approved_outdated: t("status.approved_outdated"),
+  changes_requested: t("status.changes_requested"),
+}));
 
 function reviewLabel(status: string) {
-  if (status === "all" || status === "draft" || !Object.hasOwn(statuses, status)) return "";
-  return statuses[status as keyof typeof statuses];
+  const table = statuses.value;
+  if (status === "all" || status === "draft" || !Object.hasOwn(table, status)) return "";
+  return table[status as keyof typeof table];
 }
 
 const dbBackendLabel = computed(() => {
@@ -274,7 +277,7 @@ const dbBackendLabel = computed(() => {
 });
 
 const countLabel = computed(() =>
-  total.value === 1 ? "1 document" : `${total.value} documents`,
+  total.value === 1 ? t("home.countOne") : t("home.countMany", { count: total.value }),
 );
 
 const hasActiveFilters = computed(() => filtering.value || space.value !== "all");
@@ -306,7 +309,7 @@ function formatError(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
   }
-  return "Unexpected request error";
+  return t("home.unexpectedError");
 }
 
 async function loadHealth(): Promise<void> {
@@ -434,7 +437,7 @@ async function handleCreateDoc(): Promise<void> {
   creating.value = true;
   errorMessage.value = null;
   try {
-    const created = await createDoc({ title: "Untitled", teamId: activeTeamId.value });
+    const created = await createDoc({ title: t("common.untitled"), teamId: activeTeamId.value });
     if (isMounted) {
       await router.push({ name: "document", params: { slug: created.slug }, state: { focusEditor: true } });
     }
@@ -446,8 +449,8 @@ async function handleCreateDoc(): Promise<void> {
 }
 
 const unregisterPalette = palette.registerActions(() => [
-  { id: "new", label: "New Document", icon: Plus, run: handleCreateDoc },
-  { id: "new-from-template", label: "New document from template", icon: LayoutTemplate,
+  { id: "new", label: t("palette.newDocument"), icon: Plus, run: handleCreateDoc },
+  { id: "new-from-template", label: t("palette.newFromTemplate"), icon: LayoutTemplate,
     run: () => palette.showTemplates(activeTeamId.value) },
 ]);
 
@@ -460,30 +463,30 @@ async function handleImportDoc(event: Event): Promise<void> {
   creating.value = true;
   errorMessage.value = null;
   try {
-    if (!/\.(md|markdown)$/i.test(file.name)) throw new Error("Choose a Markdown file");
-    if (file.size > 2 * 1024 * 1024) throw new Error("Choose a Markdown file of at most 2 MiB");
+    if (!/\.(md|markdown)$/i.test(file.name)) throw new Error(t("home.chooseMarkdownFile"));
+    if (file.size > 2 * 1024 * 1024) throw new Error(t("home.markdownTooLarge"));
     const markdown = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
     const heading = markdown.match(/^#[ \t]+(.+)$/m)?.[1]?.replace(/[ \t]+#+[ \t]*$/, "").trim();
     const filename = file.name.replace(/\.(md|markdown)$/i, "").trim();
-    const title = Array.from(heading || filename || "Untitled").slice(0, 200).join("");
+    const title = Array.from(heading || filename || t("common.untitled")).slice(0, 200).join("");
     if (!isMounted) return;
     const created = await createDoc({ title, teamId });
     let warnings: string[];
     try {
       ({ warnings } = await importMarkdownRevision(created.id, markdown, "edit"));
     } catch (error) {
-      let message = `Could not import "${file.name}". ${formatError(error)}`;
+      let message = t("home.importFailed", { name: file.name, reason: formatError(error) });
       try {
         await trashDoc(created.id);
       } catch (cleanupError) {
         if (isMounted) await loadDocs();
-        message += ` Could not move "${created.title}" to Trash. ${formatError(cleanupError)}`;
+        message += t("home.trashCleanupFailed", { title: created.title, reason: formatError(cleanupError) });
       }
       throw new Error(message);
     }
     if (isMounted) {
       await router.push({ name: "document", params: { slug: created.slug }, state: { focusEditor: true } });
-      if (warnings.length) useSuggestionsStore().notify(warnings.join(" "));
+      if (warnings.length) useSuggestionsStore().notify(localizeMarkdownWarnings(warnings).join(" "));
     }
   } catch (error) {
     if (isMounted) errorMessage.value = formatError(error);
@@ -704,8 +707,12 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
   searchInputRef.value?.focus();
 }
 
+watch(locale, () => {
+  document.title = t("home.pageTitle");
+});
+
 onMounted(() => {
-  document.title = "Documents · Paraph";
+  document.title = t("home.pageTitle");
   session.setTheme(session.theme);
   menuQuery.addEventListener("change", updateActions);
   window.addEventListener("keydown", handleGlobalKeydown);
@@ -745,7 +752,7 @@ onBeforeUnmount(() => {
           <span>Paraph</span>
         </span>
         <span class="crumb-sep">/</span>
-        <span class="home-crumb">Documents</span>
+        <span class="home-crumb">{{ t("common.documents") }}</span>
         <span
           v-if="dbBackendLabel"
           class="badge"
@@ -757,17 +764,17 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="header-right">
-        <RouterLink v-if="auth.user?.isInstanceAdmin" to="/admin" class="btn btn-ghost" data-testid="link-admin-console">Admin</RouterLink>
-        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost" data-testid="link-api-tokens">API &amp; MCP</RouterLink>
+        <RouterLink v-if="auth.user?.isInstanceAdmin" to="/admin" class="btn btn-ghost" data-testid="link-admin-console">{{ t("common.admin") }}</RouterLink>
+        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost" data-testid="link-api-tokens">{{ t("common.apiMcp") }}</RouterLink>
         <CommandPaletteTrigger />
 
         <button
           type="button"
           class="btn btn-ghost home-import-doc"
-          aria-label="Import .md"
+          :aria-label="t('home.importMd')"
           :disabled="creating"
           @click="importInput?.click()"
-        ><Upload :size="14" /><span>Import .md</span></button>
+        ><Upload :size="14" /><span>{{ t("home.importMd") }}</span></button>
         <input ref="importInput" type="file" accept=".md,.markdown,text/markdown" hidden @change="handleImportDoc" />
 
         <div class="home-create-actions">
@@ -779,18 +786,18 @@ onBeforeUnmount(() => {
             @click="handleCreateDoc"
           >
             <Plus :size="14" />
-            <span>New doc</span>
+            <span>{{ t("home.newDoc") }}</span>
           </button>
 
           <button
             type="button"
             class="btn btn-ghost home-template-trigger"
             data-testid="new-from-template-btn"
-            aria-label="New from template"
-            title="New from template"
+            :aria-label="t('home.newFromTemplate')"
+            :title="t('home.newFromTemplate')"
             :disabled="creating"
             @click="palette.showTemplates(activeTeamId, $event.currentTarget)"
-          ><LayoutTemplate :size="15" /><span>New from template</span></button>
+          ><LayoutTemplate :size="15" /><span>{{ t("home.newFromTemplate") }}</span></button>
         </div>
 
         <NotificationsBell v-if="auth.authenticated || auth.devOpenAccess" />
@@ -799,8 +806,8 @@ onBeforeUnmount(() => {
           type="button"
           class="btn btn-ghost btn-icon"
           data-testid="toggle-theme"
-          :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
-          :title="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+          :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
           @click="session.toggleTheme()"
         >
           <Moon v-if="session.theme === 'light'" :size="14" />
@@ -823,8 +830,8 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="btn btn-ghost btn-icon"
-            aria-label="Sign out"
-            title="Sign out"
+            :aria-label="t('auth.signOut')"
+            :title="t('auth.signOut')"
             :disabled="signingOut"
             data-testid="btn-sign-out"
             @click="handleSignOut"
@@ -839,18 +846,18 @@ onBeforeUnmount(() => {
       <div class="home-container">
         <div class="home-hero">
           <div>
-            <h1 class="home-title">Documents</h1>
+            <h1 class="home-title">{{ t("common.documents") }}</h1>
             <RouterLink v-if="isNativeMobile()" to="/connect" class="btn btn-ghost native-switch">
-              Switch server
+              {{ t("auth.switchServer") }}
             </RouterLink>
           </div>
           <button v-if="(auth.authenticated || auth.devOpenAccess) && !inTrash" class="btn new-folder"
             @click="folderAction = { kind: 'New folder', parentId: null, teamId: activeTeamId ?? null }">
-            <FolderPlus :size="15" />New folder
+            <FolderPlus :size="15" />{{ t("home.newFolder") }}
           </button>
         </div>
 
-        <div class="space-tabs" role="tablist" aria-label="Spaces" @keydown="navigateTabs">
+        <div class="space-tabs" role="tablist" :aria-label="t('home.spacesAria')" @keydown="navigateTabs">
           <button v-for="tab in tabs" :id="`space-${tab.id}`" :key="tab.id"
             type="button" role="tab" aria-controls="documents-panel"
             :aria-selected="space === tab.id" :tabindex="space === tab.id ? 0 : -1"
@@ -869,8 +876,8 @@ onBeforeUnmount(() => {
                 ref="searchInputRef"
                 v-model="searchInput"
                 type="text"
-                placeholder="Search documents"
-                aria-label="Search documents"
+                :placeholder="t('home.searchPlaceholder')"
+                :aria-label="t('home.searchAria')"
                 data-testid="docs-search-input"
                 @input="scheduleSearchFetch"
                 @keydown.escape.prevent="handleSearchEscape"
@@ -879,7 +886,7 @@ onBeforeUnmount(() => {
                 v-if="searchInput.length > 0"
                 type="button"
                 class="search-clear-btn"
-                aria-label="Clear search"
+                :aria-label="t('home.clearSearch')"
                 data-testid="btn-clear-search"
                 @click="clearSearch"
               >
@@ -887,16 +894,16 @@ onBeforeUnmount(() => {
               </button>
               <span v-else class="kbd">/</span>
             </div>
-            <select v-if="!inTrash" v-model="statusFilter" aria-label="Status" @change="loadDocs()">
+            <select v-if="!inTrash" v-model="statusFilter" :aria-label="t('home.statusAria')" @change="loadDocs()">
               <option v-for="(label, value) in statuses" :key="value" :value="value"
                 :data-testid="`filter-status-${value}`">{{ label }}</option>
             </select>
-            <select v-model="selectedTag" aria-label="Tag" @change="loadDocs()">
-              <option value="" data-testid="tag-chip-all">Any tag</option>
+            <select v-model="selectedTag" :aria-label="t('home.tagAria')" @change="loadDocs()">
+              <option value="" data-testid="tag-chip-all">{{ t("home.anyTag") }}</option>
               <option v-for="tag in availableTags" :key="tag" :value="tag" :data-testid="`tag-chip-${tag}`">#{{ tag }}</option>
             </select>
           </div>
-          <span class="sr-only" role="status" data-testid="docs-count">{{ loading ? "Loading…" : countLabel }}</span>
+          <span class="sr-only" role="status" data-testid="docs-count">{{ loading ? t("common.loading") : countLabel }}</span>
 
           <div
             v-if="errorMessage"
@@ -908,7 +915,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="row-action-btn"
-              aria-label="Dismiss error"
+              :aria-label="t('common.dismissError')"
               @click="errorMessage = null"
             >
               <X :size="14" />
@@ -925,11 +932,11 @@ onBeforeUnmount(() => {
                   <button class="folder-toggle" :aria-expanded="!collapsed.has(row.folder.id)" @click="toggleFolder(row.folder.id)">
                     <ChevronRight :size="15" /><FolderIcon :size="15" />
                     <span class="folder-name" :title="row.folder.name">{{ row.folder.name }}</span>
-                    <span class="folder-count tabular" :title="docs.length < total ? 'Documents loaded so far' : undefined">
+                    <span class="folder-count tabular" :title="docs.length < total ? t('home.docsLoadedSoFar') : undefined">
                       {{ row.count }}{{ docs.length < total ? '+' : '' }}
                     </span>
                   </button>
-                  <ListActions :actions="folderActions(row.folder)" :compact="compactActions" :label="`Actions for ${row.folder.name}`" />
+                  <ListActions :actions="folderActions(row.folder)" :compact="compactActions" :label="t('home.actionsFor', { name: row.folder.name })" />
                 </div>
                 <div v-else
                   :style="{ '--depth': row.depth }"
@@ -949,7 +956,7 @@ onBeforeUnmount(() => {
                         class="doc-rename-input"
                         data-testid="doc-rename-input"
                         maxlength="200"
-                        aria-label="Rename document"
+                        :aria-label="t('home.renameDoc')"
                         @keydown.enter.prevent="commitRename(row.doc)"
                         @keydown.escape.prevent="cancelRename"
                         @blur="commitRename(row.doc)"
@@ -968,11 +975,11 @@ onBeforeUnmount(() => {
                       {{ reviewLabel(row.doc.reviewStatus) }}
                     </span>
                     <span v-if="row.doc.openSuggestionsCount > 0" class="doc-sug-count tabular">
-                      {{ row.doc.openSuggestionsCount }} {{ row.doc.openSuggestionsCount === 1 ? "suggestion" : "suggestions" }}
+                      {{ row.doc.openSuggestionsCount === 1 ? t("home.suggestionsOne") : t("home.suggestionsMany", { count: row.doc.openSuggestionsCount }) }}
                     </span>
                   </div>
                   <span :class="['avatar', 'doc-owner-avatar', slotClass(row.doc.ownerColorIndex)]"
-                    :title="row.doc.ownerName" :aria-label="`Owner: ${row.doc.ownerName}`" data-testid="doc-owner-avatar">
+                    :title="row.doc.ownerName" :aria-label="t('home.ownerAria', { name: row.doc.ownerName })" data-testid="doc-owner-avatar">
                     {{ initialsFor(row.doc.ownerName) }}
                   </span>
                   <time class="doc-col-edited tabular" :datetime="row.doc.updatedAt">
@@ -980,26 +987,26 @@ onBeforeUnmount(() => {
                   </time>
                   <button v-if="row.doc.trashedAt && canManageDoc(row.doc)" type="button"
                     class="btn doc-restore" data-testid="btn-doc-restore" @click.stop="handleRestoreDoc(row.doc)">
-                    <RotateCcw :size="13" />Restore
+                    <RotateCcw :size="13" />{{ t("home.restore") }}
                   </button>
                   <PopoverRoot v-else-if="!row.doc.trashedAt && canEditDoc(row.doc)"
                     :open="openTagPopoverDocId === row.doc.id"
                     @update:open="(open) => handleTagPopoverOpen(row.doc, open)">
                     <PopoverAnchor class="doc-col-actions" @click.stop>
                       <ListActions :actions="documentActions(row.doc)" :compact="compactActions"
-                        :label="`Actions for ${row.doc.title}`" />
+                        :label="t('home.actionsFor', { name: row.doc.title })" />
                     </PopoverAnchor>
                     <PopoverPortal>
                       <PopoverContent
                         class="tag-popover"
-                        aria-label="Edit tags"
+                        :aria-label="t('home.editTags')"
                         @escape-key-down="actionTrigger?.focus()"
                         side="bottom"
                         align="end"
                         :side-offset="6"
                         @click.stop
                       >
-                        <div class="tag-popover-head">Tags</div>
+                        <div class="tag-popover-head">{{ t("home.tagsHeading") }}</div>
                         <div v-if="row.doc.tags.length > 0" class="tag-popover-list">
                           <span
                             v-for="tag in row.doc.tags"
@@ -1010,7 +1017,7 @@ onBeforeUnmount(() => {
                             <button
                               type="button"
                               class="tag-pill-remove"
-                              :aria-label="`Remove tag ${tag}`"
+                              :aria-label="t('home.removeTagAria', { tag })"
                               :disabled="tagSaving"
                               @click.stop="removeTagFromDoc(row.doc, tag)"
                             >
@@ -1026,9 +1033,9 @@ onBeforeUnmount(() => {
                             v-model="newTagDraft"
                             type="text"
                             class="tag-popover-input"
-                            placeholder="Add tag..."
+                            :placeholder="t('home.addTagPlaceholder')"
                             maxlength="32"
-                            aria-label="Add tag"
+                            :aria-label="t('home.addTagAria')"
                             data-testid="doc-tags-input"
                           />
                           <button
@@ -1037,7 +1044,7 @@ onBeforeUnmount(() => {
                             data-testid="btn-doc-tag-add"
                             :disabled="tagSaving || normalizeTagDraft(newTagDraft).length === 0"
                           >
-                            Add
+                            {{ t("common.add") }}
                           </button>
                         </form>
                       </PopoverContent>
@@ -1061,8 +1068,8 @@ onBeforeUnmount(() => {
             >
               {{
                 loadingMore
-                  ? "Loading..."
-                  : `Load more (${docs.length} of ${total})`
+                  ? t("common.loading")
+                  : t("home.loadMore", { loaded: docs.length, total })
               }}
             </button>
           </div>
@@ -1070,14 +1077,14 @@ onBeforeUnmount(() => {
           <div v-if="!loading && !errorMessage && !docs.length" data-testid="docs-empty-state"
             :class="hasActiveFilters ? 'docs-no-results' : 'empty-cta-card'">
             <template v-if="hasActiveFilters">
-              No documents
+              {{ t("home.noDocuments") }}
               <button v-if="filtering" type="button" data-testid="btn-clear-filters" @click="clearAllFilters">
-                Clear filters
+                {{ t("home.clearFilters") }}
               </button>
             </template>
             <template v-else>
               <div class="docs-empty-icon" aria-hidden="true"><FileText :size="18" /></div>
-              <div class="docs-empty-title">No documents yet</div>
+              <div class="docs-empty-title">{{ t("home.noDocumentsYet") }}</div>
               <button
                 type="button"
                 class="btn btn-primary"
@@ -1086,7 +1093,7 @@ onBeforeUnmount(() => {
                 @click="handleCreateDoc"
               >
                 <Plus :size="14" />
-                <span>New doc</span>
+                <span>{{ t("home.newDoc") }}</span>
               </button>
             </template>
           </div>

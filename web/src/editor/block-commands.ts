@@ -6,6 +6,8 @@ import { BlockProtection, LoroList, LoroMap } from "loro-prosemirror/wasm";
 import type { Node } from "prosemirror-model";
 import { Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
+import { t } from "../i18n";
+import { localizeBlockEditError } from "../i18n/translate-server";
 import type { useCommentsStore } from "../stores/comments";
 
 export function blockStart(doc: Node, index: number) {
@@ -30,7 +32,7 @@ export function changeBlock(
   const boundary = target === null ? from : blockStart(doc, target < index ? target : target + 1);
   const start = Math.min(boundary, to);
   const end = Math.max(boundary, from);
-  const blocked = "This change would detach a comment or suggestion.";
+  const blocked = t("block.detachBlocked");
   let selectedProtection = BlockProtection.Plain;
   let crossedProtection = BlockProtection.Plain;
   const texts: ReadonlyMap<string, { from: number; to: number }> = sync.textblocks;
@@ -76,9 +78,9 @@ export function changeBlock(
   const selected = doc.child(index);
   const selectedId = WEAK_NODE_TO_LORO_CONTAINER_MAPPING.get(selected);
   const list = sync.doc.getMap("doc").get("children");
-  if (!(list instanceof LoroList) || list.length !== doc.childCount) return "Wait for the document to sync.";
+  if (!(list instanceof LoroList) || list.length !== doc.childCount) return t("block.waitDocSync");
   const block = list.get(index);
-  if (!(block instanceof LoroMap) || block.id !== selectedId) return "The block has changed. Try again.";
+  if (!(block instanceof LoroMap) || block.id !== selectedId) return t("block.changedRetry");
 
   const { anchor, head } = state.selection;
   const undo = loroUndoPluginKey.getState(state);
@@ -86,7 +88,7 @@ export function changeBlock(
   try {
     sync.doc.editBlock(index, target ?? undefined, selectedProtection, crossedProtection);
   } catch (error) {
-    return error instanceof Error ? error.message.replace(/^invalid input: /, "") : "Could not change the block.";
+    return error instanceof Error ? localizeBlockEditError(error.message) : t("block.couldNotChange");
   }
   // The synchronous Loro subscription has installed the new projection.
   const tr = view.state.tr;

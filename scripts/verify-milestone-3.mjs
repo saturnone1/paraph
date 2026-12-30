@@ -841,6 +841,9 @@ async function launchChromiumBrowser(label, userDataDir, extraArgs = []) {
 
   const session = new CdpPageSession(pageTarget.webSocketDebuggerUrl, label);
   await session.connect();
+  await session.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: 'try { localStorage.setItem("paraph:locale", "en"); } catch {}',
+  });
 
   const sessions = [session];
 
@@ -854,6 +857,9 @@ async function launchChromiumBrowser(label, userDataDir, extraArgs = []) {
     const tab = new CdpPageSession(target.webSocketDebuggerUrl, tabLabel);
     sessions.push(tab);
     await tab.connect();
+    await tab.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: 'try { localStorage.setItem("paraph:locale", "en"); } catch {}',
+    });
     return tab;
   }
 

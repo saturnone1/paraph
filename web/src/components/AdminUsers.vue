@@ -7,6 +7,7 @@ import {
   updateAdminUser,
   type AdminUserRecord,
 } from "../api/client";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { initialsFor, slotClass } from "../utils/presentation";
 
@@ -39,7 +40,7 @@ watch([query, offset, revision], ([q, start], previous, onCleanup) => {
         total.value = result.total;
       }
     } catch (err) {
-      if (current) lookupError.value = err instanceof Error ? err.message : "Could not load users.";
+      if (current) lookupError.value = err instanceof Error ? err.message : t("admin.errLoadUsers");
     } finally {
       if (current) loading.value = false;
     }
@@ -54,11 +55,13 @@ watch([query, offset, revision], ([q, start], previous, onCleanup) => {
   });
 }, { immediate: true });
 
-const authLabels: Record<AdminUserRecord["authMethod"], string> = {
-  oidc: "OIDC",
-  local: "Local",
-  both: "OIDC + Local",
-};
+function authLabel(method: AdminUserRecord["authMethod"]): string {
+  switch (method) {
+    case "oidc": return "OIDC";
+    case "local": return t("admin.authLocal");
+    case "both": return t("admin.authBoth");
+  }
+}
 
 async function save(operation: () => Promise<void>, message: string) {
   if (busy.value) return;
@@ -71,8 +74,8 @@ async function save(operation: () => Promise<void>, message: string) {
     feedback.value = message;
   } catch (err) {
     actionError.value = err instanceof ApiClientError && err.code === "LAST_ADMIN"
-      ? "The last instance admin must keep admin access."
-      : err instanceof Error ? err.message : "Could not update the user.";
+      ? t("admin.lastAdminError")
+      : err instanceof Error ? err.message : t("admin.errUpdateUser");
   } finally {
     busy.value = false;
   }
@@ -82,34 +85,34 @@ function toggleAdmin(user: AdminUserRecord) {
   return save(async () => {
     await updateAdminUser(user.id, { isInstanceAdmin: !user.isInstanceAdmin });
     if (user.id === auth.user?.id) await auth.loadMe(true);
-  }, `Admin access updated for ${user.displayName}.`);
+  }, t("admin.adminUpdated", { name: user.displayName }));
 }
 
 function revokeSessions(user: AdminUserRecord) {
   const isSelf = user.id === auth.user?.id;
   const confirmation = isSelf
-    ? "Revoke all your sessions? This will sign you out here too."
-    : `Sign ${user.displayName} out of every active session?`;
+    ? t("admin.confirmRevokeSelf")
+    : t("admin.confirmRevokeOther", { name: user.displayName });
   if (!window.confirm(confirmation)) return;
   return save(async () => {
     await revokeAdminUserSessions(user.id);
     if (isSelf) await auth.loadMe(true);
-  }, `Sessions revoked for ${user.displayName}.`);
+  }, t("admin.sessionsRevoked", { name: user.displayName }));
 }
 </script>
 
 <template>
   <section class="admin-card">
-    <label class="admin-field admin-search">Search users
-      <input v-model="query" class="text-input" type="search" placeholder="Name or email" />
+    <label class="admin-field admin-search">{{ t("admin.searchUsers") }}
+      <input v-model="query" class="text-input" type="search" :placeholder="t('admin.nameOrEmail')" />
     </label>
     <p v-if="lookupError || actionError" class="docs-error-banner" role="alert">{{ lookupError || actionError }}</p>
     <p v-if="feedback" class="admin-feedback" role="status">{{ feedback }}</p>
-    <p v-if="loading" class="admin-muted" role="status">Loading users...</p>
-    <p v-else-if="!users.length && !lookupError" class="admin-muted">No matching users.</p>
+    <p v-if="loading" class="admin-muted" role="status">{{ t("admin.loadingUsers") }}</p>
+    <p v-else-if="!users.length && !lookupError" class="admin-muted">{{ t("admin.noMatchingUsers") }}</p>
     <div v-if="users.length && !lookupError" class="admin-table-wrap" :aria-busy="loading">
       <table class="admin-table">
-        <thead><tr><th>User</th><th>Auth</th><th>Teams</th><th>Active sessions</th><th>Instance admin</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>{{ t("common.user") }}</th><th>{{ t("admin.colAuth") }}</th><th>{{ t("admin.colTeams") }}</th><th>{{ t("admin.colActiveSessions") }}</th><th>{{ t("admin.colInstanceAdmin") }}</th><th><span class="sr-only">{{ t("common.actions") }}</span></th></tr></thead>
         <tbody>
           <tr v-for="user in users" :key="user.id">
             <td>
@@ -118,7 +121,7 @@ function revokeSessions(user: AdminUserRecord) {
                 <div><strong>{{ user.displayName }}</strong><div class="member-email">{{ user.email }}</div></div>
               </div>
             </td>
-            <td><span class="badge">{{ authLabels[user.authMethod] }}</span></td>
+            <td><span class="badge">{{ authLabel(user.authMethod) }}</span></td>
             <td><div class="admin-chips">
               <span v-for="team in user.teams" :key="team.id" class="badge team-chip">
                 <span :class="['team-dot', slotClass(team.colorIndex)]" aria-hidden="true" />{{ team.name }}
@@ -127,19 +130,19 @@ function revokeSessions(user: AdminUserRecord) {
             <td class="tabular">{{ user.activeSessionCount }}</td>
             <td>
               <button type="button" class="btn btn-sm" role="switch" :aria-checked="user.isInstanceAdmin"
-                :aria-label="`Instance admin for ${user.displayName}`" :disabled="busy || loading"
-                @click="toggleAdmin(user)">{{ user.isInstanceAdmin ? "On" : "Off" }}</button>
+                :aria-label="t('admin.instanceAdminAria', { name: user.displayName })" :disabled="busy || loading"
+                @click="toggleAdmin(user)">{{ user.isInstanceAdmin ? t("common.on") : t("common.off") }}</button>
             </td>
             <td><button type="button" class="btn btn-sm" :disabled="busy || loading || !user.activeSessionCount"
-              @click="revokeSessions(user)">Revoke sessions</button></td>
+              @click="revokeSessions(user)">{{ t("admin.revokeSessions") }}</button></td>
           </tr>
         </tbody>
       </table>
     </div>
-    <nav v-if="total > pageSize" class="admin-pagination" aria-label="User pages">
-      <button type="button" class="btn btn-sm" :disabled="loading || offset === 0" @click="offset -= pageSize">Previous</button>
-      <span class="tabular">Page {{ Math.floor(offset / pageSize) + 1 }} of {{ Math.ceil(total / pageSize) }}</span>
-      <button type="button" class="btn btn-sm" :disabled="loading || offset + pageSize >= total" @click="offset += pageSize">Next</button>
+    <nav v-if="total > pageSize" class="admin-pagination" :aria-label="t('admin.userPagesAria')">
+      <button type="button" class="btn btn-sm" :disabled="loading || offset === 0" @click="offset -= pageSize">{{ t("common.previous") }}</button>
+      <span class="tabular">{{ t("admin.pageOf", { current: Math.floor(offset / pageSize) + 1, total: Math.ceil(total / pageSize) }) }}</span>
+      <button type="button" class="btn btn-sm" :disabled="loading || offset + pageSize >= total" @click="offset += pageSize">{{ t("common.next") }}</button>
     </nav>
   </section>
 </template>

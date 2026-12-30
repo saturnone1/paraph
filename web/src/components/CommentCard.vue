@@ -8,6 +8,7 @@ import {
   createComment, deleteCommentMessage, editCommentMessage, replyToComment, setCommentStatus,
   type CommentThread, type CommentMessage,
 } from "../api/client";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { DRAFT_COMMENT_ID, useCommentsStore } from "../stores/comments";
 import { useDocSessionStore } from "../stores/session";
@@ -80,7 +81,7 @@ async function changeThread(operation: (docId: string, id: string) => Promise<Co
   try {
     await comments.mutate((docId) => operation(docId, id));
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Comment request failed";
+    error.value = err instanceof Error ? err.message : t("comments.requestFailed");
   } finally {
     busy.value = false;
   }
@@ -113,7 +114,7 @@ function changeStatus() {
           class="btn comment-more"
           type="button"
           @click="revealReplies = true"
-        >Show {{ hiddenCount }} more {{ hiddenCount === 1 ? "reply" : "replies" }}</button>
+        >{{ hiddenCount === 1 ? t("comments.showMoreOne") : t("comments.showMoreMany", { count: hiddenCount }) }}</button>
         <div class="comment-message" :class="{ 'comment-reply': index > 0 }">
           <div class="m-card-head">
             <div class="m-author">
@@ -128,18 +129,18 @@ function changeStatus() {
               :disabled="busy"
               data-testid="resolve-comment"
               @click.stop="changeStatus"
-            ><Check :size="12" /> Resolve</button>
+            ><Check :size="12" /> {{ t("comments.resolve") }}</button>
           </div>
           <template v-if="index === 0">
             <blockquote v-if="thread.quotedText" class="comment-quote" :title="thread.quotedText">“{{ thread.quotedText }}”</blockquote>
             <div v-if="orphaned || thread.anchorOrphaned" class="comment-orphan-note">
-              {{ thread.quotedText ? "Original text deleted" : "Document comment" }}
+              {{ thread.quotedText ? t("comments.originalTextDeleted") : t("comments.documentComment") }}
             </div>
           </template>
           <CommentComposer
             v-if="editingId === message.id"
-            label="Edit comment"
-            action="Save"
+            :label="t('comments.editComment')"
+            :action="t('common.save')"
             :initial="message.bodyMd"
             :submit="(body) => edit(message.id, body)"
             autofocus
@@ -148,26 +149,27 @@ function changeStatus() {
           <template v-else>
             <CommentBody :body="message.bodyMd" />
             <div v-if="focused && canComment && (owns(message) || (index > 0 && canModerate))" class="comment-message-actions">
-              <button v-if="owns(message)" type="button" class="btn btn-ghost btn-micro" aria-label="Edit comment" title="Edit comment" @click="editingId = message.id">
-                <Pencil :size="13" /><span>Edit</span>
+              <button v-if="owns(message)" type="button" class="btn btn-ghost btn-micro" :aria-label="t('comments.editComment')" :title="t('comments.editComment')" @click="editingId = message.id">
+                <Pencil :size="13" /><span>{{ t("common.edit") }}</span>
               </button>
               <button
                 v-if="index > 0"
                 type="button"
                 class="btn btn-ghost btn-micro"
                 :disabled="busy"
-                aria-label="Delete reply"
-                title="Delete reply"
+                :aria-label="t('comments.deleteReply')"
+                :title="t('comments.deleteReply')"
                 @click="changeThread((docId, id) => deleteCommentMessage(docId, id, message.id))"
-              ><Trash2 :size="13" /><span>Delete</span></button>
+              ><Trash2 :size="13" /><span>{{ t("common.delete") }}</span></button>
             </div>
           </template>
         </div>
       </template>
       <CommentComposer
         v-if="focused && canComment && thread.status === 'open' && !editingId"
-        label="Reply"
-        action="Reply"
+        :label="t('comments.reply')"
+        :action="t('comments.reply')"
+        is-reply
         :submit="reply"
       />
       <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
@@ -176,9 +178,9 @@ function changeStatus() {
         type="button"
         class="micro-reply-trigger"
         @click.stop="emit('activate')"
-      ><span>Reply or @mention...</span><span>Focus thread →</span></button>
+      ><span>{{ t("comments.replyOrMention") }}</span><span>{{ t("comments.focusThread") }}</span></button>
       <div v-if="thread.status === 'resolved'" class="resolved-meta">
-        <span>Resolved<time v-if="thread.resolvedAt" :datetime="thread.resolvedAt"> · {{ formatRelativeTime(thread.resolvedAt) }}</time></span>
+        <span>{{ t("comments.resolved") }}<time v-if="thread.resolvedAt" :datetime="thread.resolvedAt"> · {{ formatRelativeTime(thread.resolvedAt) }}</time></span>
         <button
           v-if="canComment"
           type="button"
@@ -186,13 +188,13 @@ function changeStatus() {
           :disabled="busy"
           data-testid="reopen-comment"
           @click.stop="changeStatus"
-        >Reopen</button>
+        >{{ t("comments.reopen") }}</button>
       </div>
     </template>
     <CommentComposer
       v-else
-      label="Comment"
-      action="Post"
+      :label="t('comments.comment')"
+      :action="t('comments.post')"
       :submit="post"
       :initial="comments.draftBody"
       autofocus

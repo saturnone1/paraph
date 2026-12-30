@@ -2,6 +2,7 @@
 import { AlertTriangle } from "lucide-vue-next";
 import { computed, nextTick, ref } from "vue";
 import { createDoc, importMarkdownRevision, type DocRecord, type EpochConflict } from "../api/client";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { unifiedMarkdownDiff } from "../utils/markdown-diff";
 
@@ -14,11 +15,11 @@ const props = defineProps<{
 const auth = useAuthStore();
 
 const message = computed(() => ({
-  ERR_ACCOUNT_CHANGED: "Your account changed. Copy your edits before reloading.",
-  ERR_WRITE_REJECTED: "The server rejected your edit. Copy it before reloading.",
-  ERR_EPOCH_STALE: "The document history was compacted while you were offline.",
-  ERR_RESTORE_EPOCH: "The document was restored while you were offline.",
-  ERR_WRITE_REVOKED: "Your permission to edit changed while you were offline.",
+  ERR_ACCOUNT_CHANGED: t("offline.errAccountChanged"),
+  ERR_WRITE_REJECTED: t("offline.errWriteRejected"),
+  ERR_EPOCH_STALE: t("offline.errEpochStale"),
+  ERR_RESTORE_EPOCH: t("offline.errRestoreEpoch"),
+  ERR_WRITE_REVOKED: t("offline.errWriteRevoked"),
 })[props.conflict.errorCode]);
 const busy = ref(false);
 const error = ref("");
@@ -36,14 +37,14 @@ async function saveCopy() {
   error.value = "";
   try {
     const title = [...props.title].slice(0, 183).join("");
-    copy ??= await createDoc({ title: `${title} (offline edits)` });
+    copy ??= await createDoc({ title: t("offline.copyTitleSuffix", { title }) });
     if (!imported) {
       await importMarkdownRevision(copy.id, localMarkdown, "edit");
       imported = true;
     }
     await props.openCopy(copy.slug);
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Could not save a copy of your edits.";
+    error.value = err instanceof Error ? err.message : t("offline.errSaveCopy");
   } finally {
     busy.value = false;
   }
@@ -70,13 +71,13 @@ async function copyMarkdown() {
 }
 
 async function discard() {
-  if (!window.confirm("Discard your offline edits and reload the document from the server?")) return;
+  if (!window.confirm(t("offline.confirmDiscard"))) return;
   busy.value = true;
   error.value = "";
   try {
     await props.discard();
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Could not reload the document.";
+    error.value = err instanceof Error ? err.message : t("offline.errReload");
   } finally {
     busy.value = false;
   }
@@ -84,25 +85,25 @@ async function discard() {
 </script>
 
 <template>
-  <section class="rescue-banner" data-testid="offline-rescue-banner" aria-label="Offline edits">
+  <section class="rescue-banner" data-testid="offline-rescue-banner" :aria-label="t('offline.ariaLabel')">
     <p class="rescue-message" role="status">
       <AlertTriangle :size="17" />
-      <span><strong>Offline edits need your attention.</strong> {{ message }}</span>
+      <span><strong>{{ t("offline.attention") }}</strong> {{ message }}</span>
     </p>
     <div class="rescue-actions">
-      <button v-if="auth.user !== null && conflict.errorCode !== 'ERR_ACCOUNT_CHANGED'"  type="button" class="btn btn-primary" :disabled="busy || conflict.localMarkdown === null" @click="saveCopy">Save my offline edits as a new doc</button>
-      <button type="button" class="btn" :disabled="busy || conflict.localMarkdown === null" @click="copyMarkdown">{{ copied ? "Copied" : "Copy Markdown diff" }}</button>
-      <button type="button" class="btn" :disabled="busy" @click="discard">Discard local edits &amp; reload</button>
+      <button v-if="auth.user !== null && conflict.errorCode !== 'ERR_ACCOUNT_CHANGED'"  type="button" class="btn btn-primary" :disabled="busy || conflict.localMarkdown === null" @click="saveCopy">{{ t("offline.saveCopy") }}</button>
+      <button type="button" class="btn" :disabled="busy || conflict.localMarkdown === null" @click="copyMarkdown">{{ copied ? t("common.copied") : t("offline.copyDiff") }}</button>
+      <button type="button" class="btn" :disabled="busy" @click="discard">{{ t("offline.discardReload") }}</button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="conflict.localMarkdown === null" role="alert">The offline edits could not be exported.</p>
-    <p v-else-if="auth.user === null">Use Copy Markdown diff to keep your edits before reloading.</p>
+    <p v-if="conflict.localMarkdown === null" role="alert">{{ t("offline.exportFailed") }}</p>
+    <p v-else-if="auth.user === null">{{ t("offline.guestHint") }}</p>
     <textarea
       v-if="showMarkdown"
       ref="markdownInput"
       class="text-input"
       readonly
-      aria-label="Copy your offline Markdown"
+      :aria-label="t('offline.textareaAria')"
       :value="clipboardText"
     />
   </section>

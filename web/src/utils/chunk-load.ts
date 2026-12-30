@@ -1,4 +1,5 @@
 import { defineAsyncComponent, shallowRef, type AsyncComponentLoader, type Component, type Ref } from "vue";
+import { t } from "../i18n";
 
 export const chunkLoadFailure = shallowRef<{ message: string; href: string } | null>(null);
 
@@ -8,7 +9,7 @@ export function reportChunkLoadFailure(message: string, href = window.location.h
 
 export function defineLazyTool<T extends Component>(
   loader: AsyncComponentLoader<T>,
-  options: { name: string; open: Ref<boolean>; onFailure?: (wasOpen: boolean) => void },
+  options: { name: string | (() => string); open: Ref<boolean>; onFailure?: (wasOpen: boolean) => void },
 ): T {
   return defineAsyncComponent({
     loader,
@@ -17,7 +18,8 @@ export function defineLazyTool<T extends Component>(
       const wasOpen = options.open.value;
       options.open.value = false;
       options.onFailure?.(wasOpen);
-      if (wasOpen) reportChunkLoadFailure(`Could not load ${options.name}.`);
+      const label = typeof options.name === "function" ? options.name() : options.name;
+      if (wasOpen) reportChunkLoadFailure(t("app.toolLoadError", { name: label }));
       fail();
     },
   });

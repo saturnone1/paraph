@@ -28,6 +28,8 @@ import {
 } from "@codemirror/view";
 import type { LoroDoc, MarkdownWriteMode, ResolvedCommentSpan, Subscription, UndoManager } from "loro-prosemirror/wasm";
 import { suggestionId } from "../editor/editor-suggestions";
+import { t } from "../i18n";
+import { localizeMarkdownWarnings } from "../i18n/translate-server";
 import type { WasmVerifiedActor } from "../wasm/bridge";
 
 type Projection = ReturnType<LoroDoc["projectMarkdownWithBadges"]>;
@@ -104,7 +106,10 @@ class ReviewBadge extends GutterMarker {
       const badge = document.createElement("span");
       badge.className = `source-badge source-badge-${kind}`;
       badge.textContent = `${kind === "comment" ? "💬" : "✎"} ${count}`;
-      badge.setAttribute("aria-label", `${count} ${kind}${count === 1 ? "" : "s"}`);
+      const badgeKey = kind === "comment"
+        ? (count === 1 ? "rawMd.commentBadge" : "rawMd.commentBadgePlural")
+        : (count === 1 ? "rawMd.suggestionBadge" : "rawMd.suggestionBadgePlural");
+      badge.setAttribute("aria-label", t(badgeKey, { count }));
       markers.append(badge);
     }
     return markers;
@@ -345,7 +350,7 @@ function mount() {
           highlightActiveLine(),
           highlightActiveLineGutter(),
           EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ "aria-label": "Markdown source", spellcheck: "false" }),
+          EditorView.contentAttributes.of({ "aria-label": t("rawMd.sourceAria"), spellcheck: "false" }),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           access.of(editAccess()),
           EditorView.domEventHandlers({
@@ -394,7 +399,7 @@ watch(() => props.loroDoc, () => {
 });
 watch(() => props.comments, queueRefresh);
 watch(() => props.mode, () => {
-  if (dirty.value) showError(new Error("Editing access changed before the pending Markdown could be saved"));
+  if (dirty.value) showError(new Error(t("rawMd.accessChanged")));
   endUndoGroup();
   resetDraft();
   view?.dispatch({ effects: access.reconfigure(editAccess()) });
@@ -407,22 +412,22 @@ watch(critic, () => {
 </script>
 
 <template>
-  <section class="raw-markdown" aria-label="Raw Markdown">
+  <section class="raw-markdown" :aria-label="t('rawMd.ariaLabel')">
     <header>
-      <strong>Raw Markdown</strong>
+      <strong>{{ t("rawMd.title") }}</strong>
       <label>
         <input v-model="critic" type="checkbox" :disabled="dirty" />
-        CriticMarkup preview
+        {{ t("rawMd.criticPreview") }}
       </label>
-      <button v-if="mode === 'suggest' && !critic" class="btn btn-sm" type="button" :disabled="!dirty" @mousedown.prevent @click="finishEditing">Suggest changes</button>
+      <button v-if="mode === 'suggest' && !critic" class="btn btn-sm" type="button" :disabled="!dirty" @mousedown.prevent @click="finishEditing">{{ t("rawMd.suggestChanges") }}</button>
       <div v-if="dirty" class="source-draft" :class="{ 'source-draft-error': saveError }">
-        <span v-if="saveError" role="alert">Could not save Markdown. {{ saveError }}</span>
+        <span v-if="saveError" role="alert">{{ t("rawMd.couldNotSave", { reason: saveError }) }}</span>
         <button type="button" class="btn btn-sm" data-testid="discard-markdown"
-          @mousedown.prevent @click="discardDraft">Discard changes</button>
+          @mousedown.prevent @click="discardDraft">{{ t("rawMd.discardChanges") }}</button>
       </div>
       <span class="source-format">UTF-8 · GFM</span>
     </header>
-    <div v-if="warnings.length" role="alert">{{ warnings.join(" ") }}</div>
+    <div v-if="warnings.length" role="alert">{{ localizeMarkdownWarnings(warnings).join(" ") }}</div>
     <div ref="host" class="source-editor" />
   </section>
 </template>

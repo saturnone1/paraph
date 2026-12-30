@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
 import type { CommentAnchor, CommentHighlights, CommentRange } from "loro-prosemirror";
 import { listComments, type CommentThread } from "../api/client";
+import { t } from "../i18n";
 
 export const DRAFT_COMMENT_ID = "draft";
 
@@ -110,7 +111,7 @@ export const useCommentsStore = defineStore("comments", () => {
   }
 
   function showError(err: unknown) {
-    error.value = err instanceof Error ? err.message : "Comment request failed";
+    error.value = err instanceof Error ? err.message : t("comments.requestFailed");
   }
 
   return {

@@ -11,15 +11,16 @@ import {
   type ShareLinkRole,
   type TeamSummary,
 } from "../api/client";
+import { memberCountLabel, roleLabel, t } from "../i18n";
 import { slotClass } from "../utils/presentation";
 
 const props = defineProps<{ docId: string; canManage: boolean }>();
-const roles: { value: ShareLinkRole; label: string }[] = [
-  { value: "view", label: "View" },
-  { value: "comment", label: "Comment" },
-  { value: "suggest", label: "Suggest" },
-  { value: "edit", label: "Edit" },
-];
+const roles = computed<{ value: ShareLinkRole; label: string }[]>(() => [
+  { value: "view", label: roleLabel("view") },
+  { value: "comment", label: roleLabel("comment") },
+  { value: "suggest", label: roleLabel("suggest") },
+  { value: "edit", label: roleLabel("edit") },
+]);
 const grants = ref<DocTeamGrantRecord[]>([]);
 const teams = ref<TeamSummary[]>([]);
 const teamId = ref("");
@@ -31,7 +32,7 @@ const choices = computed(() => teams.value.filter((team) =>
   !grants.value.some((grant) => grant.teamId === team.id)));
 
 function report(err: unknown) {
-  error.value = err instanceof Error ? err.message : "Could not update team access.";
+  error.value = err instanceof Error ? err.message : t("share.errUpdateTeamAccess");
 }
 
 watch([() => props.docId, () => props.canManage], async ([id, canManage], _, onCleanup) => {
@@ -80,7 +81,7 @@ function add() {
 function changeRole(grant: DocTeamGrantRecord, event: Event) {
   if (!(event.target instanceof HTMLSelectElement)) return;
   const value = event.target.value;
-  const next = roles.find((option) => option.value === value);
+  const next = roles.value.find((option) => option.value === value);
   event.target.value = grant.role;
   if (!next || grant.role === next.value) return;
   return save(async () => {
@@ -99,39 +100,39 @@ function remove(grant: DocTeamGrantRecord) {
 
 <template>
   <section class="dialog-section">
-    <h3 class="sec-heading">Teams</h3>
+    <h3 class="sec-heading">{{ t("common.teams") }}</h3>
     <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
-    <p v-if="loading" class="share-empty">Loading teams...</p>
-    <p v-else-if="!grants.length && !error" class="share-empty">No team grants.</p>
+    <p v-if="loading" class="share-empty">{{ t("share.loadingTeams") }}</p>
+    <p v-else-if="!grants.length && !error" class="share-empty">{{ t("share.noTeamGrants") }}</p>
     <div v-if="grants.length" class="member-list">
       <div v-for="grant in grants" :key="grant.teamId" class="member-row" data-testid="team-grant-row">
         <div class="member-info">
           <span :class="['team-dot', slotClass(grant.colorIndex)]" aria-hidden="true" />
           <div class="member-copy">
             <div class="member-name">{{ grant.teamName }}</div>
-            <div class="member-email">{{ grant.memberCount }} {{ grant.memberCount === 1 ? "member" : "members" }}</div>
+            <div class="member-email">{{ memberCountLabel(grant.memberCount) }}</div>
           </div>
         </div>
         <div v-if="canManage" class="member-controls">
-          <select :value="grant.role" class="role-select role-select-sm" :aria-label="`${grant.teamName} role`"
+          <select :value="grant.role" class="role-select role-select-sm" :aria-label="t('share.memberRoleAria', { name: grant.teamName })"
             :disabled="saving" @change="changeRole(grant, $event)">
             <option v-for="option in roles" :key="option.value" :value="option.value">{{ option.label }}</option>
           </select>
-          <button type="button" class="row-action-btn row-action-danger" :aria-label="`Remove ${grant.teamName}`"
+          <button type="button" class="row-action-btn row-action-danger" :aria-label="t('share.removeMemberAria', { name: grant.teamName })"
             :disabled="saving" @click="remove(grant)"><Trash2 :size="14" /></button>
         </div>
         <span v-else class="badge">{{ roles.find(option => option.value === grant.role)?.label }}</span>
       </div>
     </div>
     <form v-if="canManage && choices.length" class="invite-bar share-team-form" @submit.prevent="add">
-      <select v-model="teamId" class="role-select" aria-label="Team to share with" :disabled="saving">
-        <option value="" disabled>Select a team</option>
+      <select v-model="teamId" class="role-select" :aria-label="t('share.teamToShareAria')" :disabled="saving">
+        <option value="" disabled>{{ t("share.selectTeam") }}</option>
         <option v-for="team in choices" :key="team.id" :value="team.id">{{ team.name }}</option>
       </select>
-      <select v-model="role" class="role-select" aria-label="Team access role" :disabled="saving">
+      <select v-model="role" class="role-select" :aria-label="t('share.teamRoleAria')" :disabled="saving">
         <option v-for="option in roles" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
-      <button type="submit" class="btn btn-primary" :disabled="saving || loading || !teamId">Add team</button>
+      <button type="submit" class="btn btn-primary" :disabled="saving || loading || !teamId">{{ t("share.addTeam") }}</button>
     </form>
   </section>
 </template>

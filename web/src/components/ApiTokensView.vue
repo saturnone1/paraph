@@ -13,6 +13,7 @@ import {
   type CreatedApiTokenResponse,
 } from "../api/client";
 import { useApiTokenList } from "../composables/useApiTokenList";
+import { locale, roleLabel, t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
 import ApiTokenCopyButton from "./ApiTokenCopyButton.vue";
@@ -23,13 +24,13 @@ const session = useDocSessionStore();
 const router = useRouter();
 const { list, loading, error, refresh } = useApiTokenList(listApiTokens);
 
-const roleOptions = [
-  { value: "view", label: "View" },
-  { value: "comment", label: "Comment" },
-  { value: "suggest", label: "Suggest" },
-  { value: "edit", label: "Edit" },
-  { value: "owner", label: "Owner" },
-] satisfies { value: ApiTokenRoleCeiling; label: string }[];
+const roleOptions = computed(() => [
+  { value: "view", label: roleLabel("view") },
+  { value: "comment", label: roleLabel("comment") },
+  { value: "suggest", label: roleLabel("suggest") },
+  { value: "edit", label: roleLabel("edit") },
+  { value: "owner", label: roleLabel("owner") },
+] satisfies { value: ApiTokenRoleCeiling; label: string }[]);
 const name = ref("");
 const roleCeiling = ref<ApiTokenRoleCeiling>("suggest");
 const scopeType = ref<ApiTokenScopeType>("all");
@@ -38,7 +39,7 @@ const docQuery = ref("");
 const expiresInDays = ref<number | null>(null);
 const allowAdmin = ref(false);
 const mayAllowAdmin = computed(() => auth.user?.isInstanceAdmin && roleCeiling.value === "owner" && scopeType.value === "all");
-const scopeLabel = computed(() => scopeType.value === "team" ? "Team" : "Document");
+const scopeLabel = computed(() => scopeType.value === "team" ? t("common.team") : t("common.document"));
 const nameLength = computed(() => Array.from(name.value.trim()).length);
 
 const scopeOptions = ref<{ id: string; label: string }[]>([]);
@@ -85,7 +86,7 @@ watch([
       scopeOptions.value = options;
       if (!options.some((option) => option.id === scopeId.value)) scopeId.value = "";
     } catch (err) {
-      if (current) scopeError.value = err instanceof Error ? err.message : "Could not load scope options.";
+      if (current) scopeError.value = err instanceof Error ? err.message : t("tokens.errScope");
     } finally {
       if (current) scopeLoading.value = false;
     }
@@ -102,8 +103,12 @@ watch(() => auth.loaded && !auth.authenticated && !auth.devOpenAccess, (shouldSi
   void router.replace({ name: "login", query: { next: "/settings/tokens" } });
 }, { immediate: true });
 
+watch(locale, () => {
+  document.title = t("tokens.pageTitle");
+});
+
 onMounted(() => {
-  document.title = "API & MCP · Paraph";
+  document.title = t("tokens.pageTitle");
   session.setTheme(session.theme);
   void loadSettings();
 });
@@ -113,7 +118,7 @@ async function loadSettings() {
   try {
     await auth.loadMe();
   } catch (err) {
-    authError.value = err instanceof Error ? err.message : "Could not check your session.";
+    authError.value = err instanceof Error ? err.message : t("admin.errSession");
     return;
   }
   if (auth.authenticated || auth.devOpenAccess) void refresh();
@@ -142,7 +147,7 @@ async function createToken() {
     await nextTick();
     revealHeading.value?.focus();
   } catch (err) {
-    createError.value = err instanceof Error ? err.message : "Could not create the token.";
+    createError.value = err instanceof Error ? err.message : t("tokens.errCreate");
   } finally {
     creating.value = false;
   }
@@ -211,14 +216,14 @@ const setupSnippets = computed(() => {
           <span>Paraph</span>
         </span>
         <span class="crumb-sep">/</span>
-        <span class="home-crumb">API &amp; MCP</span>
+        <span class="home-crumb">{{ t("common.apiMcp") }}</span>
       </div>
       <div class="header-right">
-        <RouterLink to="/" class="btn btn-ghost"><ArrowLeft :size="14" /> Documents</RouterLink>
+        <RouterLink to="/" class="btn btn-ghost"><ArrowLeft :size="14" /> {{ t("common.documents") }}</RouterLink>
         <button
           type="button"
           class="btn btn-ghost btn-icon"
-          :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
           @click="session.toggleTheme()"
         >
           <Moon v-if="session.theme === 'light'" :size="14" />
@@ -229,118 +234,118 @@ const setupSnippets = computed(() => {
 
     <div class="token-page-scroll">
       <main class="admin-wrap token-page">
-        <h1 class="home-title">API &amp; agent tokens</h1>
+        <h1 class="home-title">{{ t("tokens.heading") }}</h1>
         <div v-if="authError" class="token-error-row">
           <p class="docs-error-banner" role="alert">{{ authError }}</p>
-          <button type="button" class="btn btn-sm" @click="loadSettings">Retry</button>
+          <button type="button" class="btn btn-sm" @click="loadSettings">{{ t("common.retry") }}</button>
         </div>
-        <p v-else-if="!auth.loaded" class="admin-muted" role="status">Checking your session...</p>
+        <p v-else-if="!auth.loaded" class="admin-muted" role="status">{{ t("tokens.checkingSession") }}</p>
         <div v-else-if="auth.authenticated || auth.devOpenAccess" class="token-stack">
           <section v-if="revealed" class="admin-card token-reveal" aria-labelledby="token-reveal-heading">
             <div class="token-section-heading">
-              <h2 id="token-reveal-heading" ref="revealHeading" tabindex="-1">Token created</h2>
-              <button type="button" class="btn btn-sm btn-ghost" @click="dismissReveal">Hide token</button>
+              <h2 id="token-reveal-heading" ref="revealHeading" tabindex="-1">{{ t("tokens.tokenCreated") }}</h2>
+              <button type="button" class="btn btn-sm btn-ghost" @click="dismissReveal">{{ t("tokens.hideToken") }}</button>
             </div>
-            <p>Copy your token now. This is your only chance to see it.</p>
+            <p>{{ t("tokens.copyOnceHint") }}</p>
             <div class="token-code-line">
               <code>{{ revealed.rawToken }}</code>
-              <ApiTokenCopyButton :value="revealed.rawToken" label="token" />
+              <ApiTokenCopyButton :value="revealed.rawToken" :label="t('tokens.tokenLabel')" />
             </div>
           </section>
 
           <div class="token-setup-grid">
             <section class="admin-card" aria-labelledby="create-token-heading">
-              <h2 id="create-token-heading">Create token</h2>
+              <h2 id="create-token-heading">{{ t("tokens.createToken") }}</h2>
               <form class="admin-form" @submit.prevent="createToken">
                 <fieldset class="token-fields" :disabled="creating">
                   <label class="admin-field">
-                    Tool name
+                    {{ t("tokens.toolName") }}
                     <input ref="createName" v-model="name" class="text-input" required autocomplete="off"
-                      placeholder="e.g. Claude Code" :aria-invalid="nameLength > 80"
+                      :placeholder="t('tokens.toolNamePlaceholder')" :aria-invalid="nameLength > 80"
                       :aria-describedby="nameLength > 80 ? 'token-name-error' : undefined" />
-                    <span v-if="nameLength > 80" id="token-name-error" class="admin-filter-error">Use at most 80 characters.</span>
+                    <span v-if="nameLength > 80" id="token-name-error" class="admin-filter-error">{{ t("tokens.maxCharsError") }}</span>
                   </label>
                   <label class="admin-field">
-                    Role ceiling
+                    {{ t("tokens.roleCeiling") }}
                     <select v-model="roleCeiling" class="role-select" aria-describedby="token-role-hint">
                       <option v-for="role in roleOptions" :key="role.value" :value="role.value">{{ role.label }}</option>
                     </select>
                   </label>
-                  <p id="token-role-hint" class="token-field-hint">With Suggest, an agent's changes arrive as suggestions. It cannot edit the text directly.</p>
+                  <p id="token-role-hint" class="token-field-hint">{{ t("tokens.roleHint") }}</p>
                   <label class="admin-field">
-                    Scope
+                    {{ t("tokens.scope") }}
                     <select v-model="scopeType" class="role-select">
-                      <option value="all">All docs</option>
-                      <option value="team">One team</option>
-                      <option value="doc">One document</option>
+                      <option value="all">{{ t("tokens.scopeAll") }}</option>
+                      <option value="team">{{ t("tokens.scopeTeam") }}</option>
+                      <option value="doc">{{ t("tokens.scopeDoc") }}</option>
                     </select>
                   </label>
                   <template v-if="scopeType !== 'all'">
                     <label v-if="scopeType === 'doc'" class="admin-field">
-                      Filter documents
+                      {{ t("tokens.filterDocuments") }}
                       <input v-model="docQuery" type="search" class="text-input" autocomplete="off" />
                     </label>
                     <label class="admin-field">
                       {{ scopeLabel }}
                       <select v-model="scopeId" class="role-select" required :disabled="scopeLoading || !!scopeError || !scopeOptions.length">
-                        <option value="" disabled>Choose a {{ scopeLabel.toLowerCase() }}</option>
+                        <option value="" disabled>{{ scopeType === "team" ? t("tokens.chooseTeam") : t("tokens.chooseDocument") }}</option>
                         <option v-for="option in scopeOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
                       </select>
                     </label>
-                    <p v-if="scopeLoading" class="token-field-hint" role="status">Loading choices...</p>
+                    <p v-if="scopeLoading" class="token-field-hint" role="status">{{ t("tokens.loadingChoices") }}</p>
                     <div v-else-if="scopeError" class="token-error-row">
                       <p class="docs-error-banner" role="alert">{{ scopeError }}</p>
-                      <button type="button" class="btn btn-sm" @click="scopeRetry += 1">Retry</button>
+                      <button type="button" class="btn btn-sm" @click="scopeRetry += 1">{{ t("common.retry") }}</button>
                     </div>
                     <p v-else-if="!scopeOptions.length" class="token-field-hint">
-                      {{ scopeType === "team" ? "No teams available." : docQuery.trim() ? "No matching documents." : "No active documents available." }}
+                      {{ scopeType === "team" ? t("tokens.noTeamsAvailable") : docQuery.trim() ? t("tokens.noMatchingDocs") : t("tokens.noActiveDocs") }}
                     </p>
                   </template>
                   <label class="admin-field">
-                    Expiry
+                    {{ t("tokens.expiry") }}
                     <select v-model="expiresInDays" class="role-select">
-                      <option :value="null">Never</option>
-                      <option v-for="days in [7, 30, 90, 365]" :key="days" :value="days">{{ days }} days</option>
+                      <option :value="null">{{ t("common.never") }}</option>
+                      <option v-for="days in [7, 30, 90, 365]" :key="days" :value="days">{{ t("tokens.daysOption", { days }) }}</option>
                     </select>
                   </label>
                   <label v-if="mayAllowAdmin" class="token-checkbox">
-                    <input v-model="allowAdmin" type="checkbox" /> Allow admin access
+                    <input v-model="allowAdmin" type="checkbox" /> {{ t("tokens.allowAdmin") }}
                   </label>
                 </fieldset>
                 <p v-if="createError" class="docs-error-banner" role="alert">{{ createError }}</p>
                 <div>
                   <button type="submit" class="btn btn-primary" :disabled="creating || !canCreate">
-                    {{ creating ? "Creating..." : "Create token" }}
+                    {{ creating ? t("tokens.creating") : t("tokens.createToken") }}
                   </button>
                 </div>
               </form>
             </section>
 
             <section class="admin-card" aria-labelledby="mcp-quick-setup-heading">
-              <h2 id="mcp-quick-setup-heading">MCP Quick Setup</h2>
+              <h2 id="mcp-quick-setup-heading">{{ t("tokens.mcpQuickSetup") }}</h2>
               <div v-if="endpoint" class="token-snippets">
                 <section v-for="snippet in setupSnippets" :key="snippet.label" class="token-snippet">
                   <div class="token-section-heading">
                     <h3>{{ snippet.label }}</h3>
-                    <ApiTokenCopyButton :value="snippet.text" :label="snippet.label + ' snippet'" />
+                    <ApiTokenCopyButton :value="snippet.text" :label="t('tokens.snippetLabel', { label: snippet.label })" />
                   </div>
                   <pre><code>{{ snippet.text }}</code></pre>
                 </section>
               </div>
-              <p v-else-if="loading" class="admin-muted" role="status">Loading setup...</p>
-              <p v-else-if="error" class="admin-muted">Reload your tokens to get the MCP endpoint.</p>
+              <p v-else-if="loading" class="admin-muted" role="status">{{ t("tokens.loadingSetup") }}</p>
+              <p v-else-if="error" class="admin-muted">{{ t("tokens.reloadForEndpoint") }}</p>
             </section>
           </div>
 
           <section class="admin-card" aria-labelledby="api-token-list-heading">
-            <h2 id="api-token-list-heading">Your tokens</h2>
+            <h2 id="api-token-list-heading">{{ t("tokens.yourTokens") }}</h2>
             <div v-if="error" class="token-error-row">
               <p class="docs-error-banner" role="alert">{{ error }}</p>
-              <button type="button" class="btn btn-sm" @click="refresh">Retry</button>
+              <button type="button" class="btn btn-sm" @click="refresh">{{ t("common.retry") }}</button>
             </div>
             <ApiTokenTable v-if="list?.items.length" :items="list.items" :busy="loading || !!error" :revoke="revokeApiToken" @revoked="onRevoke" />
-            <p v-else-if="loading" class="admin-muted" role="status">Loading your tokens...</p>
-            <p v-else-if="!error" class="admin-muted">No tokens yet.</p>
+            <p v-else-if="loading" class="admin-muted" role="status">{{ t("tokens.loadingTokens") }}</p>
+            <p v-else-if="!error" class="admin-muted">{{ t("tokens.noTokensYet") }}</p>
           </section>
         </div>
       </main>

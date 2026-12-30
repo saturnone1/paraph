@@ -9,6 +9,7 @@ import {
   type NotificationItem,
 } from "../api/client";
 import { isNativeMobile, listenForAppActivation, resolveApiUrl } from "../mobile/native";
+import { t } from "../i18n";
 
 export const notificationsPageSize = 20;
 
@@ -53,7 +54,7 @@ export const useNotificationsStore = defineStore("notifications", () => {
       }
     } catch (err) {
       if (request === sequence && includeItems) {
-        loadError.value = err instanceof Error ? err.message : "Could not load notifications.";
+        loadError.value = err instanceof Error ? err.message : t("notifications.errLoad");
       }
     } finally {
       if (request === sequence) loading.value = false;

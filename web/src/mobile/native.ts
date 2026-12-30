@@ -4,6 +4,12 @@ import {
   type PluginListenerHandle, type ShareOptions,
 } from "../../../mobile/plugins";
 
+import { t } from "../i18n";
+
+export function httpsRequiredMessage(): string {
+  return t("connect.httpsRequired");
+}
+
 export const HTTPS_REQUIRED = "This server requires HTTPS for sign-in. Use its HTTPS address or set the server's public_url to the LAN HTTP address.";
 
 const SERVER_KEY = "paraph.serverUrl";
@@ -53,15 +59,15 @@ export function parseServerUrl(raw: string): string {
   try {
     url = new URL(raw.trim());
   } catch {
-    throw new Error("Enter a complete server URL, including https:// or http://.");
+    throw new Error(t("connect.enterCompleteUrl"));
   }
 
   if ((url.protocol !== "https:" && url.protocol !== "http:") ||
       url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error("Enter an HTTP or HTTPS server address without a path, query, or credentials.");
+    throw new Error(t("connect.enterHttpHttps"));
   }
   if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
-    throw new Error("Use HTTPS for a server outside your local network.");
+    throw new Error(t("connect.useHttpsOutsideLan"));
   }
   return url.origin;
 }
@@ -137,10 +143,10 @@ export function apiFetch(path: string, init: RequestInit, downloadName: string):
 export async function apiFetch(path: string, init: RequestInit = {}, downloadName?: string): Promise<Response | NativeDownload> {
   const url = resolveApiUrl(path);
   if (!isNativeMobile()) {
-    if (downloadName !== undefined) throw new Error("Native download is unavailable.");
+    if (downloadName !== undefined) throw new Error(t("connect.nativeDownloadUnavailable"));
     return fetch(url, { credentials: "same-origin", ...init });
   }
-  if (!serverUrl) throw new Error("Connect to a Paraph server first.");
+  if (!serverUrl) throw new Error(t("connect.connectFirst"));
   const nativeInit = { ...init, credentials: "include" } satisfies RequestInit;
   if (downloadName === undefined) return nativeFetch(url, nativeInit);
   const request = await bridgeRequest(url, nativeInit);

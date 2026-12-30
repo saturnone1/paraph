@@ -1,6 +1,7 @@
 import { Extension, type ChainedCommands, type Editor } from "@tiptap/core";
 import { Plugin, PluginKey, type EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
+import { t } from "../i18n";
 
 export type SlashCommandId =
   | "heading-1" | "heading-2" | "heading-3"
@@ -33,23 +34,36 @@ function codeBlock(language: string | null, text: string) {
   });
 }
 
-const slashCommands: readonly SlashCommand[] = [
-  { id: "heading-1", label: "Heading 1", keywords: ["h1", "title"], apply: (c) => c.setNode("heading", { level: 1 }) },
-  { id: "heading-2", label: "Heading 2", keywords: ["h2", "subtitle"], apply: (c) => c.setNode("heading", { level: 2 }) },
-  { id: "heading-3", label: "Heading 3", keywords: ["h3"], apply: (c) => c.setNode("heading", { level: 3 }) },
-  { id: "bullet-list", label: "Bullet list", keywords: ["ul", "unordered"], apply: (c) => c.toggleBulletList() },
-  { id: "ordered-list", label: "Numbered list", keywords: ["ol", "ordered"], apply: (c) => c.toggleOrderedList() },
-  { id: "task-list", label: "Task list", keywords: ["todo", "checkbox", "checklist"], apply: (c) => c.toggleTaskList() },
-  { id: "blockquote", label: "Quote", keywords: ["blockquote", "citation"], apply: (c) => c.setBlockquote() },
-  { id: "code-block", label: "Code block", keywords: ["pre", "snippet"], apply: codeBlock(null, "") },
+interface SlashCommandSpec {
+  id: SlashCommandId;
+  keywords: readonly string[];
+  apply: (chain: ChainedCommands) => ChainedCommands;
+}
+
+const slashCommandSpecs: readonly SlashCommandSpec[] = [
+  { id: "heading-1", keywords: ["h1", "heading 1", "title", "제목", "제목1", "제목 1"], apply: (c) => c.setNode("heading", { level: 1 }) },
+  { id: "heading-2", keywords: ["h2", "heading 2", "subtitle", "제목", "제목2", "제목 2", "부제목"], apply: (c) => c.setNode("heading", { level: 2 }) },
+  { id: "heading-3", keywords: ["h3", "heading 3", "제목", "제목3", "제목 3"], apply: (c) => c.setNode("heading", { level: 3 }) },
+  { id: "bullet-list", keywords: ["ul", "bullet", "list", "unordered", "목록", "글머리", "불릿"], apply: (c) => c.toggleBulletList() },
+  { id: "ordered-list", keywords: ["ol", "numbered", "ordered", "list", "번호", "목록", "순서"], apply: (c) => c.toggleOrderedList() },
+  { id: "task-list", keywords: ["todo", "task", "checkbox", "checklist", "할일", "할 일", "체크박스", "체크리스트"], apply: (c) => c.toggleTaskList() },
+  { id: "blockquote", keywords: ["quote", "blockquote", "citation", "인용", "인용구"], apply: (c) => c.setBlockquote() },
+  { id: "code-block", keywords: ["code", "pre", "snippet", "코드", "코드블록", "코드 블록"], apply: codeBlock(null, "") },
   {
-    id: "mermaid", label: "Mermaid diagram", keywords: ["diagram", "flowchart", "chart"],
+    id: "mermaid", keywords: ["mermaid", "diagram", "flowchart", "chart", "다이어그램", "차트", "순서도"],
     apply: codeBlock("mermaid", "flowchart LR\n  A[Start] --> B[End]"),
   },
-  { id: "math", label: "Math equation", keywords: ["equation", "latex", "katex", "formula"], apply: codeBlock("math", "E = mc^2") },
-  { id: "table", label: "Table", keywords: ["grid"], apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }) },
-  { id: "divider", label: "Divider", keywords: ["hr", "rule", "separator", "line"], apply: (c) => c.setHorizontalRule() },
+  { id: "math", keywords: ["math", "equation", "latex", "katex", "formula", "수식", "공식"], apply: codeBlock("math", "E = mc^2") },
+  { id: "table", keywords: ["table", "grid", "표", "테이블"], apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }) },
+  { id: "divider", keywords: ["divider", "hr", "rule", "separator", "line", "구분선", "가로선", "선"], apply: (c) => c.setHorizontalRule() },
 ];
+
+function getSlashCommands(): readonly SlashCommand[] {
+  return slashCommandSpecs.map((spec) => ({
+    ...spec,
+    label: t(`slash.${spec.id}`),
+  }));
+}
 
 function isSubsequence(query: string, text: string): boolean {
   let at = 0;
@@ -66,9 +80,10 @@ function rank(command: SlashCommand, query: string): number | null {
 }
 
 function filterSlashCommands(query: string): readonly SlashCommand[] {
+  const commands = getSlashCommands();
   const needle = query.trim().toLowerCase();
-  if (!needle) return slashCommands;
-  return slashCommands
+  if (!needle) return commands;
+  return commands
     .map((command) => ({ command, score: rank(command, needle) }))
     .filter((entry): entry is { command: SlashCommand; score: number } => entry.score !== null)
     .sort((a, b) => a.score - b.score)

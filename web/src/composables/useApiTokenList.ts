@@ -1,5 +1,6 @@
 import { onScopeDispose, ref, shallowRef } from "vue";
 import type { ApiTokenListResponse } from "../api/client";
+import { t } from "../i18n";
 
 export function useApiTokenList<T extends ApiTokenListResponse>(load: () => Promise<T>) {
   const list = shallowRef<T>();
@@ -16,7 +17,7 @@ export function useApiTokenList<T extends ApiTokenListResponse>(load: () => Prom
       const response = await load();
       if (request === sequence) list.value = response;
     } catch (err) {
-      if (request === sequence) error.value = err instanceof Error ? err.message : "Could not load tokens.";
+      if (request === sequence) error.value = err instanceof Error ? err.message : t("tokens.errLoad");
     } finally {
       if (request === sequence) loading.value = false;
     }

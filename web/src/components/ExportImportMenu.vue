@@ -27,6 +27,7 @@ import {
 } from "../api/client";
 
 import { isNativeMobile } from "../mobile/native";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
@@ -59,11 +60,11 @@ const templateCategory = ref("");
 const unselectedVisibility = "__choose__";
 const templateTeamId = ref(unselectedVisibility);
 const visibilityHint = computed(() => {
-  if (templateTeamId.value === unselectedVisibility) return "Choose who can use this template.";
-  if (!templateTeamId.value) return "Visible to every signed-in member of this workspace.";
+  if (templateTeamId.value === unselectedVisibility) return t("exportImport.hintChoose");
+  if (!templateTeamId.value) return t("exportImport.hintWorkspace");
   const name = teams.mine.find((team) => team.id === templateTeamId.value)?.name ??
-    session.docTeamName ?? "the current team";
-  return `Visible only to members of ${name} and workspace admins.`;
+    session.docTeamName ?? t("exportImport.hintCurrentTeamFallback");
+  return t("exportImport.hintTeam", { name });
 });
 const saveError = ref("");
 const teamsError = ref("");
@@ -83,12 +84,12 @@ function openSaveTemplate(focus: HTMLElement | undefined) {
   teamsError.value = "";
   saveOpen.value = true;
   if (auth.authenticated) {
-    void teams.refresh().catch(() => { teamsError.value = "Could not load team spaces."; });
+    void teams.refresh().catch(() => { teamsError.value = t("exportImport.errLoadTeams"); });
   }
 }
 
 onScopeDispose(palette.registerActions(() => canSaveTemplate.value ? [{
-  id: "save-template", label: "Save document as template", icon: LayoutTemplate,
+  id: "save-template", label: t("palette.saveAsTemplate"), icon: LayoutTemplate,
   run: () => openSaveTemplate(document.activeElement instanceof HTMLElement ? document.activeElement : trigger.value),
 }] : []));
 
@@ -104,9 +105,9 @@ async function submitTemplate() {
       teamId: templateTeamId.value || undefined,
     });
     saveOpen.value = false;
-    suggestions.notify(`Template saved · ${template.name}`);
+    suggestions.notify(t("exportImport.templateSaved", { name: template.name }));
   } catch (err) {
-    saveError.value = err instanceof Error ? err.message : "Could not save the template.";
+    saveError.value = err instanceof Error ? err.message : t("exportImport.errSaveTemplate");
   } finally {
     saving.value = false;
   }
@@ -114,11 +115,11 @@ async function submitTemplate() {
 
 const exportError = ref("");
 const exporting = ref(false);
-const exportOptions = [
-  { format: "md", label: "Export clean .md" },
-  { format: "critic", label: "Export CriticMarkup .md" },
-  { format: "zip", label: "Export review bundle (.zip)" },
-] satisfies { format: DocExportFormat; label: string }[];
+const exportOptions = computed(() => [
+  { format: "md" as DocExportFormat, label: t("exportImport.exportCleanMd") },
+  { format: "critic" as DocExportFormat, label: t("exportImport.exportCriticMd") },
+  { format: "zip" as DocExportFormat, label: t("exportImport.exportZip") },
+]);
 
 async function exportNative(format: DocExportFormat) {
   if (exporting.value) return;
@@ -127,7 +128,7 @@ async function exportNative(format: DocExportFormat) {
   try {
     await downloadDocExport(props.docId, format);
   } catch (err) {
-    exportError.value = err instanceof Error ? err.message : "Could not export the document.";
+    exportError.value = err instanceof Error ? err.message : t("exportImport.errExport");
   } finally {
     exporting.value = false;
   }
@@ -156,11 +157,11 @@ async function submit() {
   if (!selected || running.value || !canSuggest.value) return;
   if (mode.value === "edit" && !canEdit.value) return;
   if (!/\.(md|markdown)$/i.test(selected.name)) {
-    error.value = "Choose a Markdown file";
+    error.value = t("home.chooseMarkdownFile");
     return;
   }
   if (selected.size > 2 * 1024 * 1024) {
-    error.value = "Choose a Markdown file of at most 2 MiB";
+    error.value = t("home.markdownTooLarge");
     return;
   }
   running.value = true;
@@ -171,7 +172,7 @@ async function submit() {
     emit("imported", stats);
     isOpen.value = false;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : "Could not import the revision";
+    error.value = err instanceof Error ? err.message : t("exportImport.errImport");
   } finally {
     running.value = false;
   }
@@ -186,9 +187,9 @@ function focusTrigger(event: Event) {
 <template>
   <DropdownMenuRoot>
     <DropdownMenuTrigger as-child>
-      <button ref="trigger" type="button" class="btn btn-ghost btn-sm export-trigger" aria-label="Export or import document">
+      <button ref="trigger" type="button" class="btn btn-ghost btn-sm export-trigger" :aria-label="t('exportImport.triggerAria')">
         <ArrowDownUp :size="14" />
-        <span>Export / Import</span>
+        <span>{{ t("exportImport.triggerLabel") }}</span>
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
@@ -208,10 +209,10 @@ function focusTrigger(event: Event) {
         </template>
         <DropdownMenuSeparator v-if="canSuggest || canSaveTemplate" />
         <DropdownMenuItem v-if="canSaveTemplate" data-testid="save-as-template-menuitem" @select="openSaveTemplate(trigger)">
-          Save as template
+          {{ t("exportImport.saveAsTemplate") }}
         </DropdownMenuItem>
         <DropdownMenuItem v-if="canSuggest" data-testid="import-revision-menuitem" @select="openImport">
-          Import .md revision
+          {{ t("exportImport.importRevision") }}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenuPortal>
@@ -229,30 +230,30 @@ function focusTrigger(event: Event) {
         @escape-key-down="(event) => running && event.preventDefault()"
         @interact-outside="(event) => running && event.preventDefault()"
       >
-        <DialogTitle>Import .md revision</DialogTitle>
+        <DialogTitle>{{ t("exportImport.importRevision") }}</DialogTitle>
         <form @submit.prevent="submit">
           <label class="import-file">
-            Markdown file
+            {{ t("exportImport.markdownFile") }}
             <input type="file" accept=".md,.markdown,text/markdown" :disabled="running" @change="selectFile" />
           </label>
           <fieldset :disabled="running">
-            <legend>Import mode</legend>
+            <legend>{{ t("exportImport.importMode") }}</legend>
             <label v-if="canEdit">
               <input v-model="mode" type="radio" value="edit" />
-              Direct edit
+              {{ t("exportImport.directEdit") }}
             </label>
             <label>
               <input v-model="mode" type="radio" value="suggest" />
-              Import as suggestion
+              {{ t("exportImport.importAsSuggestion") }}
             </label>
           </fieldset>
           <p v-if="error" role="alert">{{ error }}</p>
           <div class="import-actions">
             <DialogClose as-child>
-              <button type="button" class="btn" :disabled="running">Cancel</button>
+              <button type="button" class="btn" :disabled="running">{{ t("common.cancel") }}</button>
             </DialogClose>
             <button type="submit" class="btn btn-primary" :disabled="!file || running || !canSuggest">
-              {{ running ? "Importing…" : "Import revision" }}
+              {{ running ? t("exportImport.importing") : t("exportImport.importRevisionBtn") }}
             </button>
           </div>
         </form>
@@ -268,28 +269,28 @@ function focusTrigger(event: Event) {
         @escape-key-down="(event) => saving && event.preventDefault()"
         @interact-outside="(event) => saving && event.preventDefault()">
         <header class="editorial-dialog-header">
-          <DialogTitle><LayoutTemplate :size="18" /> Save as template</DialogTitle>
+          <DialogTitle><LayoutTemplate :size="18" /> {{ t("exportImport.saveAsTemplate") }}</DialogTitle>
         </header>
         <form class="template-fields" @submit.prevent="submitTemplate">
-          <label>Name <input v-model="templateName" class="text-input" required maxlength="120" :disabled="saving" /></label>
-          <label>Description <textarea v-model="templateDescription" class="text-input" rows="2" maxlength="400" :disabled="saving" /></label>
+          <label>{{ t("exportImport.name") }} <input v-model="templateName" class="text-input" required maxlength="120" :disabled="saving" /></label>
+          <label>{{ t("exportImport.description") }} <textarea v-model="templateDescription" class="text-input" rows="2" maxlength="400" :disabled="saving" /></label>
           <label>
-            Category
+            {{ t("exportImport.category") }}
             <select v-model="templateCategory" class="text-input" :disabled="saving">
-              <option value="">Custom</option>
-              <option value="engineering">Engineering</option>
-              <option value="meetings">Meetings</option>
-              <option value="operations">Operations</option>
+              <option value="">{{ t("exportImport.categoryCustom") }}</option>
+              <option value="engineering">{{ t("exportImport.categoryEngineering") }}</option>
+              <option value="meetings">{{ t("exportImport.categoryMeetings") }}</option>
+              <option value="operations">{{ t("exportImport.categoryOperations") }}</option>
             </select>
           </label>
           <div class="template-visibility">
             <label>
-              Visibility
+              {{ t("exportImport.visibility") }}
               <select v-model="templateTeamId" class="text-input" :disabled="saving" aria-describedby="template-visibility-hint">
-                <option :value="unselectedVisibility" disabled>Choose template visibility...</option>
-                <option value="">Workspace (all members)</option>
+                <option :value="unselectedVisibility" disabled>{{ t("exportImport.chooseVisibility") }}</option>
+                <option value="">{{ t("exportImport.workspaceAll") }}</option>
                 <option v-if="session.docTeamId && !teams.mine.some((team) => team.id === session.docTeamId)"
-                  :value="session.docTeamId">{{ session.docTeamName ?? "Current team" }}</option>
+                  :value="session.docTeamId">{{ session.docTeamName ?? t("exportImport.currentTeam") }}</option>
                 <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ team.name }}</option>
               </select>
             </label>
@@ -298,9 +299,9 @@ function focusTrigger(event: Event) {
           <p v-if="teamsError" role="status">{{ teamsError }}</p>
           <p v-if="saveError" class="comment-error" role="alert">{{ saveError }}</p>
           <footer class="editorial-dialog-actions">
-            <DialogClose as-child><button type="button" class="btn" :disabled="saving">Cancel</button></DialogClose>
+            <DialogClose as-child><button type="button" class="btn" :disabled="saving">{{ t("common.cancel") }}</button></DialogClose>
             <button type="submit" class="btn btn-primary" :disabled="!canSubmitTemplate">
-              {{ saving ? "Saving…" : "Save template" }}
+              {{ saving ? t("exportImport.saving") : t("exportImport.saveTemplateBtn") }}
             </button>
           </footer>
         </form>

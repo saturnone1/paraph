@@ -1,0 +1,379 @@
+import { locale } from "./index";
+
+const KO_API_ERROR_BY_CODE: Readonly<Record<string, string>> = {
+  ADMIN_REQUIRED: "인스턴스 관리자 권한이 필요합니다.",
+  ATTACHMENT_NOT_FOUND: "첨부 파일을 찾을 수 없습니다.",
+  ATTACHMENT_TOO_LARGE: "첨부 파일 크기가 허용 한도를 초과했습니다.",
+  AUTH_UPSTREAM_ERROR: "인증 공급자 통신 중 오류가 발생했습니다.",
+  COMMENTS_TOO_LARGE: "댓글 내용이 허용 크기를 초과했습니다.",
+  DB_UNAVAILABLE: "데이터베이스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+  DEMO_FULL: "공개 데모 저장 공간 또는 접속 정원이 가득 찼습니다.",
+  DEMO_QUOTA: "공개 데모의 요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.",
+  DEMO_RESTRICTED: "공개 데모에서는 이 작업을 수행할 수 없습니다.",
+  DOC_NOT_FOUND: "문서를 찾을 수 없습니다.",
+  DOC_TOO_LARGE: "문서 크기가 허용 한도를 초과했습니다.",
+  DOC_TRASHED: "문서가 휴지통에 있습니다. 편집하려면 먼저 복원해 주세요.",
+  DOCUMENT_ACCESS_CHANGED: "문서 접근 권한이 변경되었습니다.",
+  FOLDER_SCOPE_MISMATCH: "같은 공간 안의 폴더로만 이동할 수 있습니다.",
+  FORBIDDEN: "이 작업을 수행할 권한이 없습니다.",
+  GROUP_NOT_ALLOWED: "허용된 그룹에 속해 있지 않습니다.",
+  INTERNAL_ERROR: "서버 내부 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+  INVALID_API_TOKEN: "API 토큰이 유효하지 않거나 만료되었습니다.",
+  INVALID_API_TOKEN_INPUT: "토큰 설정 값이 올바르지 않습니다.",
+  INVALID_APPROVAL_NOTE: "검토 메모 형식이 올바르지 않습니다.",
+  INVALID_ATTACHMENT: "지원하지 않거나 손상된 이미지 파일입니다.",
+  INVALID_COMMENT_CURSOR: "댓글 위치 정보가 올바르지 않습니다.",
+  INVALID_COMPARE_TO: "비교 대상 버전이 올바르지 않습니다.",
+  INVALID_CREDENTIALS: "이메일 또는 비밀번호가 올바르지 않습니다.",
+  INVALID_DOC_ID: "문서 ID가 올바르지 않습니다.",
+  INVALID_EXPIRY: "만료 기간이 올바르지 않습니다.",
+  INVALID_EXPORT_FORMAT: "지원하지 않는 내보내기 형식입니다.",
+  INVALID_FILENAME: "파일 이름이 올바르지 않습니다.",
+  INVALID_FORMAT: "형식이 올바르지 않습니다.",
+  INVALID_INPUT: "입력 값이 올바르지 않습니다.",
+  INVALID_JSON: "요청 데이터(JSON) 형식이 올바르지 않습니다.",
+  INVALID_LABEL: "라벨 형식이 올바르지 않습니다.",
+  INVALID_LINK_ID: "공유 링크 ID가 올바르지 않습니다.",
+  INVALID_LINK_PASSWORD: "링크 비밀번호가 올바르지 않습니다.",
+  INVALID_MARKDOWN_IMPORT: "마크다운 파일을 가져올 수 없습니다.",
+  INVALID_MARKDOWN_REVISION: "마크다운 수정본이 올바르지 않습니다.",
+  INVALID_MAX_USES: "최대 사용 횟수가 올바르지 않습니다.",
+  INVALID_ORIGIN: "허용되지 않은 요청 출처입니다.",
+  INVALID_PATH: "요청 경로가 올바르지 않습니다.",
+  INVALID_QUERY: "검색 또는 조회 조건이 올바르지 않습니다.",
+  INVALID_QUOTED_TEXT: "인용 텍스트가 올바르지 않습니다.",
+  INVALID_REDIRECT: "리디렉션 주소가 올바르지 않습니다.",
+  INVALID_REVIEWERS: "검토자 목록이 올바르지 않습니다.",
+  INVALID_ROLE: "권한 값이 올바르지 않습니다.",
+  INVALID_SUGGESTION_ID: "제안 ID가 올바르지 않습니다.",
+  INVALID_TOKEN_SCOPE: "토큰 적용 범위가 올바르지 않습니다.",
+  INVALID_USER_ID: "사용자 ID가 올바르지 않습니다.",
+  INVALID_VERSION_LABEL: "버전 이름이 올바르지 않습니다.",
+  INVALID_WEBHOOK: "웹훅 설정이 올바르지 않습니다.",
+  LAST_ADMIN: "마지막 인스턴스 관리자는 관리자 권한을 유지해야 합니다.",
+  LOCAL_AUTH_DISABLED: "로컬 계정 로그인이 비활성화되어 있습니다.",
+  MARKDOWN_IMPORT_CONFLICT: "다른 변경 사항과 충돌하여 마크다운을 가져올 수 없습니다. 다시 시도해 주세요.",
+  MARKDOWN_IMPORT_TIMEOUT: "마크다운 가져오기 시간이 초과되었습니다. 다시 시도해 주세요.",
+  MARKDOWN_IMPORT_UNCONFIRMED: "마크다운 가져오기 반영 여부를 확인할 수 없습니다.",
+  MARKDOWN_TOO_LARGE: "마크다운 크기가 허용 한도를 초과했습니다.",
+  MEMBER_NOT_FOUND: "문서 멤버를 찾을 수 없습니다.",
+  NOT_FOUND: "요청한 항목을 찾을 수 없습니다.",
+  OIDC_EMAIL_CONFLICT: "이 이메일은 다른 로그인 방식의 계정에 이미 등록되어 있습니다.",
+  OIDC_EMAIL_UNVERIFIED: "이메일 인증이 완료된 OIDC 계정만 로그인할 수 있습니다.",
+  OIDC_NOT_CONFIGURED: "OIDC 인증이 설정되어 있지 않습니다.",
+  ORIGIN_NOT_ALLOWED: "허용되지 않은 출처에서의 요청입니다.",
+  PENDING_LINK_MISSING: "공유 링크 세션이 만료되었습니다. 링크를 다시 열어 주세요.",
+  RATE_LIMITED: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+  SHARE_LINK_EXHAUSTED: "이 공유 링크의 최대 사용 횟수에 도달했습니다.",
+  SHARE_LINK_INVALID: "유효하지 않은 공유 링크입니다.",
+  SHARE_LINK_NOT_FOUND: "공유 링크를 찾을 수 없습니다.",
+  SHARE_LINK_REVOKED: "폐기된 공유 링크입니다.",
+  SHARE_LINK_UNAVAILABLE: "이 공유 링크를 사용할 수 없습니다.",
+  SLUG_CONFLICT: "이미 사용 중인 문서 주소(슬러그)입니다.",
+  TEAM_MEMBERSHIP_REQUIRED: "해당 팀의 멤버만 이 작업을 수행할 수 있습니다.",
+  TEMPLATE_BUILTIN: "기본 제공 템플릿은 수정하거나 삭제할 수 없습니다.",
+  TEMPLATE_NOT_FOUND: "템플릿을 찾을 수 없습니다.",
+  TOKEN_APPROVAL_REQUIRES_EDIT: "승인 작업에는 편집 이상의 권한이 필요합니다.",
+  TOKEN_SCOPE_DENIED: "현재 토큰의 허용 범위를 벗어난 요청입니다.",
+  TOKEN_SELF_MINT_FORBIDDEN: "API 토큰으로는 새 토큰을 발급할 수 없습니다.",
+  UNAUTHORIZED: "로그인이 필요합니다.",
+  UNSUPPORTED_MEDIA_TYPE: "지원하지 않는 파일 형식입니다.",
+  USER_NOT_FOUND: "사용자를 찾을 수 없습니다.",
+  ZIP_EXPORT_BUSY: "현재 다른 ZIP 내보내기가 진행 중입니다. 잠시 후 다시 시도해 주세요.",
+  ZIP_TOO_LARGE: "내보낼 번들 크기가 허용 한도를 초과했습니다.",
+};
+
+export function localizeApiError(code: string, status: number, serverMessage: string): string {
+  if (locale.value !== "ko") {
+    return serverMessage || `Request failed with status ${status}`;
+  }
+  const mapped = KO_API_ERROR_BY_CODE[code];
+  if (mapped) return mapped;
+  if (status === 401) return "로그인이 필요합니다.";
+  if (status === 403) return "이 작업을 수행할 권한이 없습니다.";
+  if (status === 404) return "요청한 항목을 찾을 수 없습니다.";
+  if (status === 429) return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+  if (status >= 500) return `서버 오류가 발생했습니다 (HTTP ${status}).`;
+  return serverMessage || `요청이 실패했습니다 (HTTP ${status}).`;
+}
+
+const KO_MARKDOWN_WARNINGS: Readonly<Record<string, string>> = {
+  "Front matter is interpreted as Markdown body content. Metadata is not preserved.":
+    "프런트 매터는 마크다운 본문으로 처리되며 메타데이터는 보존되지 않습니다.",
+  "Dollar-delimited math is treated as Markdown. Use a fenced math block to keep TeX source.":
+    "$ 기호로 감싼 수식은 일반 마크다운으로 처리됩니다. TeX 수식을 유지하려면 코드 펜스(```math) 블록을 사용하세요.",
+  "Links without a label are omitted.":
+    "라벨이 없는 링크는 생략되었습니다.",
+  "Image alt text is kept as plain text without nested markup.":
+    "이미지의 대체 텍스트(alt)는 중첩 서식 없이 일반 텍스트로 유지됩니다.",
+  "Blocked link destinations are removed. Only the label is kept.":
+    "차단된 링크 주소는 제거되고 링크 텍스트만 유지됩니다.",
+  "Formatting around images is removed.":
+    "이미지 주변의 서식은 제거됩니다.",
+  "Blocked image sources are removed. Only the alt text is kept.":
+    "차단된 이미지 출처는 제거되고 대체 텍스트만 유지됩니다.",
+  "Formatting around footnote references is removed.":
+    "각주 참조 주변의 서식은 제거됩니다.",
+  "Raw HTML is saved as escaped text.":
+    "원시 HTML은 이스케이프된 일반 텍스트로 저장됩니다.",
+  "Unused link definitions are omitted.":
+    "사용되지 않은 링크 정의는 생략되었습니다.",
+};
+
+export function localizeMarkdownWarnings(warnings: readonly string[]): string[] {
+  if (locale.value !== "ko") return [...warnings];
+  return warnings.map((warning) => KO_MARKDOWN_WARNINGS[warning] ?? warning);
+}
+
+const KO_CONFLICTS: Readonly<Record<string, string>> = {
+  "This suggestion conflicts with changes to its source block. Reject it and suggest the change again.":
+    "이 제안은 원본 블록의 변경 사항과 충돌합니다. 거절한 뒤 다시 제안해 주세요.",
+  "The text marked for deletion has changed. Reject this suggestion and select the text again.":
+    "삭제 대상으로 지정된 텍스트가 변경되었습니다. 이 제안을 거절하고 텍스트를 다시 선택해 주세요.",
+  "Another suggestion covers this text. Review the overlapping suggestions before deleting it.":
+    "다른 제안이 이 텍스트와 겹쳐 있습니다. 삭제하기 전에 겹치는 제안을 먼저 검토해 주세요.",
+  "This block contains another suggestion. Review it before changing the block.":
+    "이 블록 안에 다른 제안이 포함되어 있습니다. 블록을 변경하기 전에 먼저 검토해 주세요.",
+};
+
+export function localizeSuggestionConflict(conflict: string | undefined): string | undefined {
+  if (!conflict || locale.value !== "ko") return conflict;
+  return KO_CONFLICTS[conflict] ?? conflict;
+}
+
+const KO_BLOCK_EDIT_ERRORS: Readonly<Record<string, string>> = {
+  "The block is no longer available.": "해당 블록을 더 이상 찾을 수 없습니다.",
+  "This change would detach a comment or suggestion.":
+    "이 변경으로 인해 댓글 또는 제안의 위치가 분리될 수 있어 실행할 수 없습니다.",
+};
+
+export function localizeBlockEditError(message: string): string {
+  if (locale.value !== "ko") return message;
+  const cleaned = message.replace(/^invalid input: /, "");
+  return KO_BLOCK_EDIT_ERRORS[cleaned] ?? cleaned;
+}
+
+const KO_BLOCK_TYPES: Readonly<Record<string, string>> = {
+  paragraph: "문단",
+  heading: "제목",
+  blockquote: "인용구",
+  bulletList: "글머리 기호 목록",
+  orderedList: "번호 매기기 목록",
+  taskList: "할 일 목록",
+  listItem: "목록 항목",
+  taskItem: "할 일 항목",
+  codeBlock: "코드 블록",
+  table: "표",
+  tableRow: "표 행",
+  tableCell: "표 셀",
+  tableHeader: "표 머리글",
+  horizontalRule: "구분선",
+  hardBreak: "줄바꿈",
+  footnoteReference: "각주 참조",
+  footnoteDefinition: "각주",
+  image: "이미지",
+};
+
+export function localizeBlockType(type: string | undefined): string {
+  if (!type) return "";
+  if (locale.value === "ko") {
+    return KO_BLOCK_TYPES[type] ?? type;
+  }
+  const words = type.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function localizeBlockFormatToken(token: string): string {
+  const trimmed = token.trim();
+  if (trimmed === "Paragraph") return "문단";
+  if (trimmed === "Blockquote") return "인용구";
+  if (trimmed === "Bullet list") return "글머리 기호 목록";
+  if (trimmed === "Task list") return "할 일 목록";
+  if (trimmed === "Checked") return "완료됨";
+  if (trimmed === "Unchecked") return "미완료";
+  const heading = /^Heading (\d+)$/.exec(trimmed);
+  if (heading) return `제목 ${heading[1]}`;
+  const ordered = /^Ordered list from (\d+)$/.exec(trimmed);
+  if (ordered) return `번호 목록 (${ordered[1]}부터)`;
+  const taskFrom = /^Task list from (\d+)$/.exec(trimmed);
+  if (taskFrom) return `할 일 목록 (${taskFrom[1]}부터)`;
+  const code = /^Code \((.*)\)$/.exec(trimmed);
+  if (code) return `코드 (${code[1] || "일반 텍스트"})`;
+  const align = /^Alignment \((.*)\)$/.exec(trimmed);
+  if (align) {
+    const dir = ({ left: "왼쪽", center: "가운데", right: "오른쪽" } as Record<string, string>)[align[1] ?? ""] ?? align[1];
+    return `정렬 (${dir || "기본"})`;
+  }
+  return trimmed;
+}
+
+const KO_MARK_NAMES: Readonly<Record<string, string>> = {
+  bold: "굵게",
+  italic: "기울임",
+  strike: "취소선",
+  code: "코드",
+};
+
+function localizeFormatChanges(raw: string): string {
+  return raw.split(", ").map((part) => {
+    const linkMatch = /^Link (.+) → (.+)$/.exec(part);
+    if (linkMatch) {
+      const formatDest = (dest: string) => (dest === "no link" ? "링크 없음" : dest);
+      return `링크 ${formatDest(linkMatch[1]!)} → ${formatDest(linkMatch[2]!)}`;
+    }
+    const markMatch = /^([a-z]+) (on|off) → (on|off)$/.exec(part);
+    if (markMatch) {
+      const mark = KO_MARK_NAMES[markMatch[1]!] ?? markMatch[1];
+      const from = markMatch[2] === "on" ? "적용" : "해제";
+      const to = markMatch[3] === "on" ? "적용" : "해제";
+      return `${mark} ${from} → ${to}`;
+    }
+    return part;
+  }).join(", ");
+}
+
+export interface LocalizedSuggestionSummary {
+  label: string;
+  deleted?: string;
+  inserted?: string;
+  detail?: string;
+  fullText: string;
+}
+
+export function localizeSuggestionSummary(
+  text: string,
+  kind: string,
+): LocalizedSuggestionSummary {
+  if (locale.value !== "ko") {
+    const replacement = /^Replace: ("(?:[^"\\]|\\.)*") -> ("(?:[^"\\]|\\.)*")$/.exec(text);
+    if (replacement) return { label: "Replace:", deleted: replacement[1], inserted: replacement[2], fullText: text };
+    if (kind === "insert" || kind === "delete") {
+      const detail = text.slice(text.indexOf(": ") + 2);
+      return kind === "insert"
+        ? { label: "Add:", inserted: detail, fullText: text }
+        : { label: "Delete:", deleted: detail, fullText: text };
+    }
+    const [label, ...rest] = text.split(": ");
+    if (!rest.length) return { label: text, detail: "", fullText: text };
+    return { label: `${label}:`, detail: rest.join(": "), fullText: text };
+  }
+
+  // Handle combined "... · Format: ..." suffix
+  const formatSplit = text.indexOf(" · Format: ");
+  const mainPart = formatSplit >= 0 ? text.slice(0, formatSplit) : text;
+  const formatSuffix = formatSplit >= 0
+    ? ` · 서식: ${localizeFormatChanges(text.slice(formatSplit + " · Format: ".length))}`
+    : "";
+
+  const replacement = /^Replace: ("(?:[^"\\]|\\.)*") -> ("(?:[^"\\]|\\.)*")$/.exec(mainPart);
+  if (replacement) {
+    return {
+      label: "교체:",
+      deleted: replacement[1],
+      inserted: replacement[2],
+      detail: formatSuffix || undefined,
+      fullText: `교체: ${replacement[1]} → ${replacement[2]}${formatSuffix}`,
+    };
+  }
+  if (kind === "insert" && mainPart.startsWith("Add: ")) {
+    const inserted = mainPart.slice(5);
+    return {
+      label: "추가:",
+      inserted,
+      detail: formatSuffix || undefined,
+      fullText: `추가: ${inserted}${formatSuffix}`,
+    };
+  }
+  if (kind === "delete" && mainPart.startsWith("Delete: ")) {
+    const deleted = mainPart.slice(8);
+    return {
+      label: "삭제:",
+      deleted,
+      detail: formatSuffix || undefined,
+      fullText: `삭제: ${deleted}${formatSuffix}`,
+    };
+  }
+  if (mainPart === "Split paragraph") {
+    const label = "문단 나누기";
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+  if (mainPart === "Join blocks") {
+    const label = "블록 합치기";
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+  if (mainPart === "Change block formatting") {
+    const label = "블록 서식 변경";
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+  if (mainPart === "Insert block") {
+    const label = "블록 삽입";
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+  if (mainPart === "Delete block") {
+    const label = "블록 삭제";
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+  if (mainPart === "Format text") {
+    const label = "텍스트 서식 변경";
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+
+  const blockCountOp = /^(Insert|Delete|Replace) (\d+) blocks$/.exec(mainPart);
+  if (blockCountOp) {
+    const verb = ({ Insert: "삽입", Delete: "삭제", Replace: "교체" } as Record<string, string>)[blockCountOp[1]!]!;
+    const label = `블록 ${blockCountOp[2]}개 ${verb}`;
+    return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
+  }
+
+  const blockAttrFormat = /^Format: (.+) \(was (.+)\)$/.exec(mainPart);
+  if (blockAttrFormat) {
+    const next = blockAttrFormat[1]!.split(", ").map(localizeBlockFormatToken).join(", ");
+    const prev = blockAttrFormat[2]!.split(", ").map(localizeBlockFormatToken).join(", ");
+    const detail = `${next} (기존: ${prev})${formatSuffix}`;
+    return { label: "서식:", detail, fullText: `서식: ${detail}` };
+  }
+
+  if (mainPart.startsWith("Format: ")) {
+    const detail = localizeFormatChanges(mainPart.slice("Format: ".length));
+    return { label: "서식:", detail, fullText: `서식: ${detail}` };
+  }
+
+  const [label, ...rest] = mainPart.split(": ");
+  if (!rest.length) {
+    return { label: mainPart, detail: formatSuffix || undefined, fullText: `${mainPart}${formatSuffix}` };
+  }
+  const detail = `${rest.join(": ")}${formatSuffix}`;
+  return { label: `${label}:`, detail, fullText: `${label}: ${detail}` };
+}
+
+const KO_BUILTIN_TEMPLATES: Readonly<Record<string, { name: string; description: string }>> = {
+  "builtin:blank": {
+    name: "빈 문서",
+    description: "빈 페이지에서 바로 시작합니다.",
+  },
+  "builtin:rfc": {
+    name: "RFC / 기술 명세서",
+    description: "배경, 아키텍처 다이어그램, 롤아웃 계획이 포함된 체계적인 기술 제안서입니다.",
+  },
+  "builtin:adr": {
+    name: "아키텍처 결정 기록 (ADR)",
+    description: "배경, 결정 사항, 상태 및 영향을 문서화합니다.",
+  },
+  "builtin:meeting-notes": {
+    name: "회의록",
+    description: "참석자, 안건, 결정 사항 및 후속 조치를 기록합니다.",
+  },
+  "builtin:postmortem": {
+    name: "장애 회고 (포스트모템)",
+    description: "비난 없는 장애 요약, 타임라인 표, 근본 원인 및 후속 조치를 정리합니다.",
+  },
+};
+
+export function localizeBuiltinTemplate<T extends { id: string; builtin: boolean; name: string; description: string }>(
+  item: T,
+): T {
+  if (locale.value !== "ko" || !item.builtin) return item;
+  const localized = KO_BUILTIN_TEMPLATES[item.id];
+  if (!localized) return item;
+  return { ...item, name: localized.name, description: localized.description };
+}

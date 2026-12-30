@@ -1,3 +1,5 @@
+import { intlLocale, t } from "../i18n";
+
 export function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) {
@@ -23,22 +25,24 @@ export function formatRelativeTime(iso: string, compact = false): string {
   }
   const diffSec = Math.max(0, Math.floor((Date.now() - parsed) / 1000));
   if (diffSec < 60) {
-    return "Just now";
+    return t("time.justNow");
   }
-  const suffix = compact ? "" : " ago";
   if (diffSec < 3600) {
-    return `${Math.floor(diffSec / 60)}m${suffix}`;
+    const count = Math.floor(diffSec / 60);
+    return t(compact ? "time.minutesCompact" : "time.minutesAgo", { count });
   }
   if (diffSec < 86400) {
-    return `${Math.floor(diffSec / 3600)}h${suffix}`;
+    const count = Math.floor(diffSec / 3600);
+    return t(compact ? "time.hoursCompact" : "time.hoursAgo", { count });
   }
   if (diffSec < 172800) {
-    return "Yesterday";
+    return t("time.yesterday");
   }
   if (diffSec < 604800) {
-    return `${Math.floor(diffSec / 86400)}d${suffix}`;
+    const count = Math.floor(diffSec / 86400);
+    return t(compact ? "time.daysCompact" : "time.daysAgo", { count });
   }
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(intlLocale(), {
     month: "short",
     day: "numeric",
   }).format(new Date(parsed));

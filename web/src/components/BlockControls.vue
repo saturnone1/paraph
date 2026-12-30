@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/core";
 import { ArrowDown, ArrowUp, GripVertical, Trash2 } from "lucide-vue-next";
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { blockStart, changeBlock } from "../editor/block-commands";
+import { t } from "../i18n";
 import { useCommentsStore } from "../stores/comments";
 import { useDocSessionStore } from "../stores/session";
 import { useSuggestionsStore } from "../stores/suggestions";
@@ -104,14 +105,14 @@ function run(index: number, target: number | null) {
   reset();
   if (session.mode !== "editing" || !session.canEditRole || !props.editor.isEditable) return;
   if (!session.docUuid || comments.loadedDocId !== session.docUuid || session.connectionStatus !== "connected") {
-    suggestions.notify("Wait for the document and comments to sync.");
+    suggestions.notify(t("block.waitSyncComments"));
     return;
   }
   const error = changeBlock(props.editor.view, index, target, comments, props.presence);
   if (error) suggestions.notify(error);
   else if (target !== null && target >= 0 && target < props.editor.state.doc.childCount &&
       session.peers.some(peer => !peer.isSelf && peer.role !== "view")) {
-    suggestions.notify("Moved block. Unsynced edits or comments on the moved block or blocks it passed may be lost.");
+    suggestions.notify(t("block.movedWarning"));
   }
 }
 
@@ -157,15 +158,15 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="handle" class="block-controls" @click.stop>
     <button type="button" class="tool-btn block-grip" :style="{ top: handle.top + 'px' }"
-      title="Drag to move or click for block actions" aria-label="Block actions" :aria-expanded="open"
+      :title="t('block.gripTitle')" :aria-label="t('block.actionsAria')" :aria-expanded="open"
       @pointerdown.prevent="start" @pointermove="drag" @pointerup="finish" @pointercancel="reset" @click="toggle"
     ><GripVertical :size="16" /></button>
-    <div v-if="open" ref="menu" class="block-menu" role="group" aria-label="Block actions" :style="{ top: handle.top + (above ? -4 : 28) + 'px', transform: above ? 'translateY(-100%)' : undefined }">
-      <button type="button" :disabled="handle.index === 0" aria-label="Move up" aria-keyshortcuts="Alt+Shift+ArrowUp"
-        @click="run(handle.index, handle.index - 1)"><ArrowUp :size="14" /> Move up <kbd>Alt ⇧ ↑</kbd></button>
-      <button type="button" :disabled="handle.index === editor.state.doc.childCount - 1" aria-label="Move down" aria-keyshortcuts="Alt+Shift+ArrowDown"
-        @click="run(handle.index, handle.index + 1)"><ArrowDown :size="14" /> Move down <kbd>Alt ⇧ ↓</kbd></button>
-      <button type="button" @click="run(handle.index, null)"><Trash2 :size="14" /> Delete</button>
+    <div v-if="open" ref="menu" class="block-menu" role="group" :aria-label="t('block.actionsAria')" :style="{ top: handle.top + (above ? -4 : 28) + 'px', transform: above ? 'translateY(-100%)' : undefined }">
+      <button type="button" :disabled="handle.index === 0" :aria-label="t('block.moveUp')" aria-keyshortcuts="Alt+Shift+ArrowUp"
+        @click="run(handle.index, handle.index - 1)"><ArrowUp :size="14" /> {{ t("block.moveUp") }} <kbd>Alt ⇧ ↑</kbd></button>
+      <button type="button" :disabled="handle.index === editor.state.doc.childCount - 1" :aria-label="t('block.moveDown')" aria-keyshortcuts="Alt+Shift+ArrowDown"
+        @click="run(handle.index, handle.index + 1)"><ArrowDown :size="14" /> {{ t("block.moveDown") }} <kbd>Alt ⇧ ↓</kbd></button>
+      <button type="button" @click="run(handle.index, null)"><Trash2 :size="14" /> {{ t("common.delete") }}</button>
     </div>
     <div v-if="drop" class="block-drop" :style="{ top: drop.top + 'px' }" />
   </div>

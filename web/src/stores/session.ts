@@ -3,6 +3,7 @@ import type { WasmDocSummary } from "loro-prosemirror/wasm";
 import type { DocRole, EditorInteractionMode } from "loro-prosemirror";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
+import { t } from "../i18n";
 import { syncNativeTheme } from "../mobile/native";
 import type { DocRecord } from "../api/client";
 
@@ -98,7 +99,7 @@ export const useDocSessionStore = defineStore("docSession", () => {
   const accessDenied = ref<boolean>(false);
   const ephemeralKey = ref<string>("");
   const actorKey = ref<string>("");
-  const displayName = ref<string>("Collaborator");
+  const displayName = ref<string>(t("common.collaborator"));
   const colorIndex = ref<number>(0);
   const role = ref<DocRole>("edit");
   const mode = ref<EditorInteractionMode>("editing");
@@ -193,7 +194,7 @@ export const useDocSessionStore = defineStore("docSession", () => {
     accessDenied.value = false;
     ephemeralKey.value = "";
     actorKey.value = "";
-    displayName.value = "Collaborator";
+    displayName.value = t("common.collaborator");
     colorIndex.value = 0;
     role.value = "view";
     mode.value = "viewing";

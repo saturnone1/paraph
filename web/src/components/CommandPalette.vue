@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Bell, CheckCheck, FileText, KeyRound, LayoutTemplate, Moon, Plus, Search, Shield, Sun } from "lucide-vue-next";
+import { Bell, CheckCheck, FileText, KeyRound, Languages, LayoutTemplate, Moon, Plus, Search, Shield, Sun } from "lucide-vue-next";
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { createDoc, listDocs, type DocRecord } from "../api/client";
+import { t, toggleLocale } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useNotificationsStore } from "../stores/notifications";
 import { paletteShortcut, usePaletteStore, type PaletteAction } from "../stores/palette";
@@ -32,7 +33,7 @@ async function newDocument() {
   if (creating) return;
   creating = true;
   try {
-    const doc = await createDoc({ title: "Untitled" });
+    const doc = await createDoc({ title: t("common.untitled") });
     await router.push({ name: "document", params: { slug: doc.slug }, state: { focusEditor: true } });
   } finally {
     creating = false;
@@ -46,44 +47,51 @@ const groups = computed(() => {
     ...palette.actions,
     {
       id: "theme",
-      label: session.theme === "light" ? "Toggle Dark Theme" : "Toggle Light Theme",
+      label: session.theme === "light" ? t("theme.toggleDark") : t("theme.toggleLight"),
       icon: session.theme === "light" ? Moon : Sun,
       run: session.toggleTheme,
     },
+    {
+      id: "language",
+      label: t("language.switchCommand"),
+      icon: Languages,
+      run: toggleLocale,
+    },
   ];
   if (palette.canSearch && !actions.some((action) => action.id === "new")) {
-    actions.push({ id: "new", label: "New Document", icon: Plus, run: newDocument });
+    actions.push({ id: "new", label: t("palette.newDocument"), icon: Plus, run: newDocument });
   }
   if (palette.canSearch && !actions.some((action) => action.id === "new-from-template")) {
     actions.push({
-      id: "new-from-template", label: "New document from template", icon: LayoutTemplate,
+      id: "new-from-template", label: t("palette.newFromTemplate"), icon: LayoutTemplate,
       run: () => palette.showTemplates(session.docTeamId ?? undefined),
     });
   }
   if (palette.canSearch) {
     actions.push({
-      id: "notifications", label: "Open Notifications", icon: Bell,
+      id: "notifications", label: t("palette.openNotifications"), icon: Bell,
       run: () => inbox.setOpen(true),
     });
     if (inbox.unreadCount > 0) {
       actions.push({
-        id: "read-notifications", label: "Mark All Notifications Read", icon: CheckCheck,
+        id: "read-notifications", label: t("palette.markAllRead"), icon: CheckCheck,
         run: async () => { await inbox.markRead(); },
       });
     }
-    if (!auth.demo) actions.push({ id: "api-tokens", label: "Manage API & Agent Tokens (MCP)", icon: KeyRound, run: async () => {
+    if (!auth.demo) actions.push({ id: "api-tokens", label: t("palette.manageTokens"), icon: KeyRound, run: async () => {
       await router.push({ name: "api-tokens" });
     } });
   }
   if (auth.user?.isInstanceAdmin) {
-    actions.push({ id: "admin", label: "Open Admin Console", icon: Shield, run: async () => {
+    actions.push({ id: "admin", label: t("palette.openAdmin"), icon: Shield, run: async () => {
       await router.push({ name: "admin" });
     } });
   }
   return [
-    { name: "Jump to Heading", rows: actions.filter((action) => action.group && matches(action)) },
+    { id: "headings", name: t("palette.jumpToHeading"), rows: actions.filter((action) => action.group && matches(action)) },
     {
-      name: "Documents",
+      id: "documents",
+      name: t("palette.documents"),
       rows: docs.value.filter((doc) => !doc.trashedAt).map((doc): PaletteAction => ({
         id: `doc-${doc.id}`,
         label: doc.title,
@@ -91,11 +99,11 @@ const groups = computed(() => {
         run: async () => { await router.push({ name: "document", params: { slug: doc.slug } }); },
       })),
     },
-    { name: "Actions", rows: actions.filter((action) => !action.group && matches(action)) },
+    { id: "actions", name: t("palette.actions"), rows: actions.filter((action) => !action.group && matches(action)) },
   ];
 });
 const rows = computed(() => groups.value.flatMap((group) =>
-  group.name === "Documents" && !documentsCurrent.value ? [] : group.rows));
+  group.id === "documents" && !documentsCurrent.value ? [] : group.rows));
 const activeRow = computed(() => rows.value[activeIndex.value]);
 const rowId = (id: string) => `palette-option-${id}`;
 
@@ -116,7 +124,7 @@ watch([() => palette.open, () => query.value.trim(), () => palette.canSearch], (
         resultsQuery.value = term;
       }
     } catch (err) {
-      if (current) searchError.value = err instanceof Error ? err.message : "Could not search documents";
+      if (current) searchError.value = err instanceof Error ? err.message : t("palette.searchError");
     } finally {
       if (current) loading.value = false;
     }
@@ -172,7 +180,7 @@ async function closeFocus(event: Event) {
   try {
     await action?.();
   } catch (err) {
-    actionError.value = err instanceof Error ? err.message : "Could not run the command";
+    actionError.value = err instanceof Error ? err.message : t("palette.runError");
   }
 }
 
@@ -186,26 +194,26 @@ async function closeFocus(event: Event) {
         @open-auto-focus="(event) => { event.preventDefault(); input?.focus(); }"
         @close-auto-focus="closeFocus"
       >
-        <DialogTitle class="sr-only">Command palette</DialogTitle>
-        <DialogDescription class="sr-only">Search documents, headings, and actions</DialogDescription>
+        <DialogTitle class="sr-only">{{ t("palette.title") }}</DialogTitle>
+        <DialogDescription class="sr-only">{{ t("palette.description") }}</DialogDescription>
         <div class="palette-search">
           <Search :size="18" aria-hidden="true" />
           <input
             ref="input"
             v-model="query"
-            aria-label="Search documents, headings, and actions"
+            :aria-label="t('palette.searchAria')"
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-results"
             :aria-activedescendant="activeRow && rowId(activeRow.id)"
             autocomplete="off"
-            placeholder="Search documents or commands"
+            :placeholder="t('palette.searchPlaceholder')"
             @keydown="inputKeydown"
           />
           <kbd>{{ paletteShortcut }}</kbd>
         </div>
-        <div id="palette-results" class="palette-results" role="listbox" aria-label="Commands" :aria-busy="loading">
-          <template v-for="group in groups" :key="group.name">
+        <div id="palette-results" class="palette-results" role="listbox" :aria-label="t('palette.commandsAria')" :aria-busy="loading">
+          <template v-for="group in groups" :key="group.id">
             <div v-if="group.rows.length" class="palette-group" role="group" :aria-label="group.name">
               <div class="palette-group-label" aria-hidden="true">{{ group.name }}</div>
               <button
@@ -215,7 +223,7 @@ async function closeFocus(event: Event) {
                 type="button"
                 role="option"
                 tabindex="-1"
-                :disabled="group.name === 'Documents' && !documentsCurrent"
+                :disabled="group.id === 'documents' && !documentsCurrent"
                 :aria-selected="activeRow?.id === row.id"
                 @pointerdown.prevent
                 @click="choose(row)"
@@ -228,13 +236,13 @@ async function closeFocus(event: Event) {
           </template>
         </div>
         <p v-if="searchError || (!loading && !rows.length)" class="palette-status" role="status">
-          {{ searchError || "No matches" }}
+          {{ searchError || t("palette.noMatches") }}
         </p>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>
   <div v-if="actionError" class="suggestion-toast" role="alert">
     {{ actionError }}
-    <button type="button" class="btn btn-sm" @click="actionError = ''">Dismiss</button>
+    <button type="button" class="btn btn-sm" @click="actionError = ''">{{ t("common.dismiss") }}</button>
   </div>
 </template>

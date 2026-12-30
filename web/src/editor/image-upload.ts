@@ -2,6 +2,7 @@ import { Node, type Editor, type JSONContent } from "@tiptap/core";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { apiFetch, isNativeMobile } from "../mobile/native";
 import { isUploadableImage, uploadAttachment } from "../api/client";
+import { t } from "../i18n";
 
 const attachmentPath = /^\/api\/v1\/attachments\/[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/;
 
@@ -31,7 +32,7 @@ async function insertUploadedImages(
   try {
     const results = await Promise.allSettled(files.map(async (file): Promise<JSONContent> => {
       const attachment = await uploadAttachment(docId, file);
-      if (!isSafeImageSource(attachment.url)) throw new Error("The server returned an invalid image URL");
+      if (!isSafeImageSource(attachment.url)) throw new Error(t("editor.imageInvalidUrl"));
       return { type: "image", attrs: { src: attachment.url, alt: "", title: null } };
     }));
     const nodes: JSONContent[] = [];
@@ -41,7 +42,7 @@ async function insertUploadedImages(
     }
     if (nodes.length && !editor.isDestroyed && editor.isEditable && options.canUpload() &&
       !editor.commands.insertContentAt(position, nodes, { updateSelection: false })) {
-      errors.push(new Error("Could not insert the uploaded images"));
+      errors.push(new Error(t("editor.imageInsertFailed")));
     }
   } catch (error) {
     errors.push(error);
@@ -49,7 +50,7 @@ async function insertUploadedImages(
     editor.off("transaction", mapPosition);
   }
   if (errors.length === 1) options.onError(errors[0]);
-  else if (errors.length > 1) options.onError(new AggregateError(errors, "Could not add some images"));
+  else if (errors.length > 1) options.onError(new AggregateError(errors, t("editor.imageSomeFailed")));
 }
 
 export function openImagePicker(editor: Editor, options: ImageUploadOptions): void {

@@ -5,9 +5,10 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka
 import { ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import type { NotificationItem, NotificationKind } from "../api/client";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { notificationsPageSize, useNotificationsStore } from "../stores/notifications";
-import { notificationLabels } from "../utils/notification-labels";
+import { notificationLabel } from "../utils/notification-labels";
 import { formatRelativeTime } from "../utils/presentation";
 
 const auth = useAuthStore();
@@ -35,7 +36,7 @@ async function markAll() {
   try {
     await inbox.markRead();
   } catch (err) {
-    actionError.value = err instanceof Error ? err.message : "Could not mark notifications as read.";
+    actionError.value = err instanceof Error ? err.message : t("notifications.errMarkRead");
   }
 }
 
@@ -51,7 +52,7 @@ async function follow(item: NotificationItem) {
     inbox.setOpen(false);
     await router.push({ name: "document", params: { slug: item.docSlug }, query });
   } catch (err) {
-    actionError.value = err instanceof Error ? err.message : "Could not open the notification.";
+    actionError.value = err instanceof Error ? err.message : t("notifications.errOpen");
   }
 }
 </script>
@@ -60,7 +61,7 @@ async function follow(item: NotificationItem) {
   <PopoverRoot :open="inbox.open" @update:open="inbox.setOpen">
     <PopoverTrigger as-child>
       <button type="button" class="btn btn-ghost btn-icon inbox-trigger"
-        :aria-label="inbox.unreadCount ? `Notifications, ${inbox.unreadCount} unread` : 'Notifications'">
+        :aria-label="inbox.unreadCount ? t('notifications.triggerUnreadAria', { count: inbox.unreadCount }) : t('notifications.title')">
         <Bell :size="17" aria-hidden="true" />
         <span v-if="inbox.unreadCount" class="inbox-count" aria-hidden="true">
           {{ inbox.unreadCount > 99 ? "99+" : inbox.unreadCount }}
@@ -68,49 +69,49 @@ async function follow(item: NotificationItem) {
       </button>
     </PopoverTrigger>
     <PopoverPortal>
-      <PopoverContent class="notification-inbox" align="end" :side-offset="8" :collision-padding="12" aria-label="Notifications">
+      <PopoverContent class="notification-inbox" align="end" :side-offset="8" :collision-padding="12" :aria-label="t('notifications.title')">
         <header class="inbox-header">
-          <h2>Notifications</h2>
+          <h2>{{ t("notifications.title") }}</h2>
           <button type="button" class="btn btn-ghost btn-sm" :disabled="!inbox.unreadCount || inbox.marking" @click="markAll">
-            Mark all read
+            {{ t("notifications.markAllRead") }}
           </button>
         </header>
-        <div class="inbox-filter" role="group" aria-label="Filter notifications">
-          <button class="btn btn-ghost btn-sm" type="button" :aria-pressed="!inbox.unreadOnly" @click="inbox.setFilter(false)">All</button>
-          <button class="btn btn-ghost btn-sm" type="button" :aria-pressed="inbox.unreadOnly" @click="inbox.setFilter(true)">Unread</button>
+        <div class="inbox-filter" role="group" :aria-label="t('notifications.filterAria')">
+          <button class="btn btn-ghost btn-sm" type="button" :aria-pressed="!inbox.unreadOnly" @click="inbox.setFilter(false)">{{ t("common.all") }}</button>
+          <button class="btn btn-ghost btn-sm" type="button" :aria-pressed="inbox.unreadOnly" @click="inbox.setFilter(true)">{{ t("notifications.unread") }}</button>
         </div>
         <div v-if="actionError || inbox.loadError" class="inbox-message" role="alert">
           {{ actionError || inbox.loadError }}
-          <button v-if="inbox.loadError" type="button" class="btn btn-sm" @click="inbox.refresh()">Retry</button>
+          <button v-if="inbox.loadError" type="button" class="btn btn-sm" @click="inbox.refresh()">{{ t("common.retry") }}</button>
         </div>
-        <p v-if="inbox.loading" class="inbox-message" role="status">Loading notifications…</p>
+        <p v-if="inbox.loading" class="inbox-message" role="status">{{ t("notifications.loading") }}</p>
         <ul v-else-if="inbox.items.length" class="inbox-items">
           <li v-for="item in inbox.items" :key="item.id">
             <button type="button" class="inbox-item" :class="{ 'is-unread': !item.readAt }" :disabled="inbox.marking" @click="follow(item)">
               <component :is="icons[item.kind]" :size="16" class="inbox-kind" aria-hidden="true" />
               <span class="inbox-item-copy">
                 <span class="inbox-meta">
-                  <span>{{ notificationLabels[item.kind] }}</span>
+                  <span>{{ notificationLabel(item.kind) }}</span>
                   <time :datetime="item.createdAt">{{ formatRelativeTime(item.createdAt) }}</time>
                 </span>
                 <strong class="inbox-doc">{{ item.docTitle }}</strong>
                 <AuthorName v-if="item.actorName" class="inbox-actor" :name="item.actorName" :agent="!!item.actorTokenId" />
                 <span v-if="item.excerpt" class="inbox-excerpt">{{ item.excerpt }}</span>
               </span>
-              <span v-if="!item.readAt" class="inbox-dot"><span class="sr-only">Unread</span></span>
+              <span v-if="!item.readAt" class="inbox-dot"><span class="sr-only">{{ t("notifications.unread") }}</span></span>
             </button>
           </li>
         </ul>
         <p v-else-if="!inbox.loadError" class="inbox-message">
-          {{ inbox.unreadOnly ? "No unread notifications." : "No notifications yet." }}
+          {{ inbox.unreadOnly ? t("notifications.noUnread") : t("notifications.noNotifications") }}
         </p>
         <footer v-if="inbox.total > notificationsPageSize" class="inbox-pagination">
           <button type="button" class="btn btn-ghost btn-sm" :disabled="!inbox.offset || inbox.loading || inbox.marking"
-            aria-label="Previous notifications" @click="inbox.showPage(inbox.offset - notificationsPageSize)"><ChevronLeft :size="16" /></button>
-          <span>{{ inbox.offset + 1 }} to {{ Math.min(inbox.offset + notificationsPageSize, inbox.total) }} of {{ inbox.total }}</span>
+            :aria-label="t('notifications.prevAria')" @click="inbox.showPage(inbox.offset - notificationsPageSize)"><ChevronLeft :size="16" /></button>
+          <span>{{ t("notifications.range", { start: inbox.offset + 1, end: Math.min(inbox.offset + notificationsPageSize, inbox.total), total: inbox.total }) }}</span>
           <button type="button" class="btn btn-ghost btn-sm"
             :disabled="inbox.offset + notificationsPageSize >= inbox.total || inbox.loading || inbox.marking"
-            aria-label="Next notifications" @click="inbox.showPage(inbox.offset + notificationsPageSize)"><ChevronRight :size="16" /></button>
+            :aria-label="t('notifications.nextAria')" @click="inbox.showPage(inbox.offset + notificationsPageSize)"><ChevronRight :size="16" /></button>
         </footer>
       </PopoverContent>
     </PopoverPortal>

@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { getServerUrl, isNativeMobile } from "./mobile/native";
 import { useAuthStore } from "./stores/auth";
+import { t } from "./i18n";
 import { reportChunkLoadFailure } from "./utils/chunk-load";
 import { ensureParaphCoreWasm } from "./wasm/bridge";
 
@@ -102,5 +103,5 @@ router.beforeEach(async (to) => {
 });
 
 router.onError((_error, to) => {
-  reportChunkLoadFailure("Could not open this page.", router.resolve(to).href);
+  reportChunkLoadFailure(t("app.pageLoadError"), router.resolve(to).href);
 });

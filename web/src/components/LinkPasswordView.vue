@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Lock, Moon, Sun } from "lucide-vue-next";
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, unlockShareLink } from "../api/client";
+import { locale, t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
 import { sanitizeSafeNextPath } from "../utils/redirect";
 
@@ -18,7 +19,7 @@ async function handleUnlock(): Promise<void> {
     return;
   }
   if (password.value.length === 0) {
-    errorMessage.value = "Password is required";
+    errorMessage.value = t("linkPassword.required");
     return;
   }
   submitting.value = true;
@@ -34,15 +35,19 @@ async function handleUnlock(): Promise<void> {
     } else if (err instanceof Error) {
       errorMessage.value = err.message;
     } else {
-      errorMessage.value = "Unable to unlock link";
+      errorMessage.value = t("linkPassword.unableToUnlock");
     }
   } finally {
     submitting.value = false;
   }
 }
 
+watch(locale, () => {
+  document.title = t("linkPassword.pageTitle");
+});
+
 onMounted(() => {
-  document.title = "Unlock link · Paraph";
+  document.title = t("linkPassword.pageTitle");
   session.setTheme(session.theme);
 });
 </script>
@@ -61,8 +66,8 @@ onMounted(() => {
           type="button"
           class="btn btn-ghost btn-icon"
           data-testid="toggle-theme"
-          :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
-          :title="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+          :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
           @click="session.toggleTheme()"
         >
           <Moon v-if="session.theme === 'light'" :size="14" />
@@ -74,7 +79,7 @@ onMounted(() => {
     <main class="auth-stage">
       <section class="auth-card" aria-labelledby="unlock-heading">
         <div class="auth-card-head">
-          <h1 id="unlock-heading" class="auth-title">Protected link</h1>
+          <h1 id="unlock-heading" class="auth-title">{{ t("linkPassword.heading") }}</h1>
         </div>
 
         <div
@@ -88,7 +93,7 @@ onMounted(() => {
 
         <form class="auth-form" @submit.prevent="handleUnlock">
           <label class="auth-field">
-            <span class="auth-label">Link password</span>
+            <span class="auth-label">{{ t("linkPassword.label") }}</span>
             <input
               v-model="password"
               type="password"
@@ -106,7 +111,7 @@ onMounted(() => {
             data-testid="btn-link-unlock"
           >
             <Lock :size="14" />
-            <span>{{ submitting ? "Unlocking..." : "Unlock" }}</span>
+            <span>{{ submitting ? t("linkPassword.unlocking") : t("linkPassword.unlock") }}</span>
           </button>
         </form>
       </section>

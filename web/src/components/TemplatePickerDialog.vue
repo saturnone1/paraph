@@ -4,6 +4,8 @@ import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, Di
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ApiClientError, createDoc, deleteTemplate, listTemplates, type TemplateItem } from "../api/client";
+import { t } from "../i18n";
+import { localizeBuiltinTemplate } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
 import { useTeamsStore } from "../stores/teams";
 
@@ -14,9 +16,16 @@ const teams = useTeamsStore();
 const router = useRouter();
 const open = ref(true);
 const teamId = ref(props.initialTeamId ?? "");
-const categories = ["All", "Engineering", "Meetings", "Operations", "Custom"];
+const categories = computed(() => [
+  { id: "All", label: t("templates.catAll") },
+  { id: "Engineering", label: t("templates.catEngineering") },
+  { id: "Meetings", label: t("templates.catMeetings") },
+  { id: "Operations", label: t("templates.catOperations") },
+  { id: "Custom", label: t("templates.catCustom") },
+]);
 const category = ref("All");
 const items = ref<TemplateItem[]>([]);
+const localizedItems = computed(() => items.value.map((item) => localizeBuiltinTemplate(item)));
 const selectedId = ref("");
 const title = ref("");
 const confirming = ref(false);
@@ -28,7 +37,7 @@ const teamsError = ref("");
 const reload = ref(0);
 let destination: string | undefined;
 
-const visible = computed(() => items.value.filter((item) =>
+const visible = computed(() => localizedItems.value.filter((item) =>
   category.value === "All" ||
   (category.value === "Custom" ? !item.builtin : item.category.toLowerCase() === category.value.toLowerCase())));
 const selected = computed(() => {
@@ -42,7 +51,7 @@ const canDelete = computed(() => {
 });
 
 if (auth.authenticated) {
-  void teams.refresh().catch(() => { teamsError.value = "Could not load team spaces."; });
+  void teams.refresh().catch(() => { teamsError.value = t("exportImport.errLoadTeams"); });
 }
 
 watch([teamId, reload], async ([id], _, onCleanup) => {
@@ -59,8 +68,8 @@ watch([teamId, reload], async ([id], _, onCleanup) => {
     if (current) {
       listError.value = err instanceof ApiClientError &&
         (err.status === 404 || err.status === 405 || err.code === "INVALID_RESPONSE")
-        ? "Templates are unavailable on this server."
-        : "Could not load templates.";
+        ? t("templates.unavailable")
+        : t("templates.errLoad");
     }
   } finally {
     if (current) loading.value = false;
@@ -85,7 +94,7 @@ async function removeTemplate() {
     await deleteTemplate(item.id);
     items.value = items.value.filter((entry) => entry.id !== item.id);
   } catch (err) {
-    actionError.value = err instanceof Error ? err.message : "Could not delete the template.";
+    actionError.value = err instanceof Error ? err.message : t("templates.errDelete");
   } finally {
     busy.value = false;
   }
@@ -97,15 +106,16 @@ async function createFromTemplate() {
   busy.value = true;
   actionError.value = "";
   try {
+    const defaultTitle = item.id === "builtin:blank" ? t("common.untitled") : item.name;
     const doc = await createDoc({
       templateId: item.id,
-      title: title.value.trim() || undefined,
+      title: title.value.trim() || defaultTitle,
       teamId: teamId.value || undefined,
     });
     destination = doc.slug;
     open.value = false;
   } catch (err) {
-    actionError.value = err instanceof Error ? err.message : "Could not create the document.";
+    actionError.value = err instanceof Error ? err.message : t("templates.errCreate");
   } finally {
     busy.value = false;
   }
@@ -128,55 +138,55 @@ function closeFocus(event: Event) {
         @escape-key-down="(event) => busy && event.preventDefault()"
         @interact-outside="(event) => busy && event.preventDefault()">
         <header class="editorial-dialog-header">
-          <DialogTitle><LayoutTemplate :size="18" /> New from template</DialogTitle>
+          <DialogTitle><LayoutTemplate :size="18" /> {{ t("templates.title") }}</DialogTitle>
           <DialogClose as-child>
-            <button type="button" class="btn btn-ghost btn-icon" aria-label="Close template picker" :disabled="busy"><X :size="17" /></button>
+            <button type="button" class="btn btn-ghost btn-icon" :aria-label="t('templates.closeAria')" :disabled="busy"><X :size="17" /></button>
           </DialogClose>
         </header>
         <form @submit.prevent="createFromTemplate">
           <div class="template-fields">
-            <label>Document title <input v-model="title" class="text-input" placeholder="Optional" maxlength="200" :disabled="busy" /></label>
+            <label>{{ t("templates.documentTitle") }} <input v-model="title" class="text-input" :placeholder="t('common.optional')" maxlength="200" :disabled="busy" /></label>
             <label v-if="teams.mine.length || initialTeamId">
-              Space
+              {{ t("templates.space") }}
               <select v-model="teamId" class="text-input" :disabled="busy">
-                <option value="">Personal</option>
-                <option v-if="initialTeamId && !teams.mine.some((team) => team.id === initialTeamId)" :value="initialTeamId">Current team</option>
+                <option value="">{{ t("common.personal") }}</option>
+                <option v-if="initialTeamId && !teams.mine.some((team) => team.id === initialTeamId)" :value="initialTeamId">{{ t("exportImport.currentTeam") }}</option>
                 <option v-for="team in teams.mine" :key="team.id" :value="team.id">{{ team.name }}</option>
               </select>
             </label>
           </div>
           <p v-if="teamsError" role="status">{{ teamsError }}</p>
-          <div class="template-filters" role="group" aria-label="Template category">
-            <button v-for="filter in categories" :key="filter" type="button" class="tag-chip"
-              :class="{ active: category === filter }" :aria-pressed="category === filter" :disabled="busy"
-              @click="category = filter">{{ filter }}</button>
+          <div class="template-filters" role="group" :aria-label="t('templates.categoryAria')">
+            <button v-for="filter in categories" :key="filter.id" type="button" class="tag-chip"
+              :class="{ active: category === filter.id }" :aria-pressed="category === filter.id" :disabled="busy"
+              @click="category = filter.id">{{ filter.label }}</button>
           </div>
-          <p v-if="loading" role="status">Loading templates…</p>
+          <p v-if="loading" role="status">{{ t("templates.loading") }}</p>
           <p v-else-if="listError" role="alert">
-            {{ listError }} <button type="button" class="btn btn-sm" @click="reload++">Retry</button>
+            {{ listError }} <button type="button" class="btn btn-sm" @click="reload++">{{ t("common.retry") }}</button>
           </p>
           <div v-else-if="selected" class="template-choices">
-            <div class="template-list" role="group" aria-label="Templates">
+            <div class="template-list" role="group" :aria-label="t('templates.templatesAria')">
               <button v-for="item in visible" :key="item.id" type="button" class="btn btn-ghost"
                 :aria-pressed="item.id === selected.id" :disabled="busy" @click="selectedId = item.id">
                 {{ item.name }}
                 <small v-if="item.teamName">{{ item.teamName }}</small>
               </button>
             </div>
-            <section class="template-preview" aria-label="Template preview">
+            <section class="template-preview" :aria-label="t('templates.previewAria')">
               <h3>{{ selected.name }}</h3>
               <p v-if="selected.description">{{ selected.description }}</p>
               <pre v-if="selected.bodyMd">{{ selected.bodyMd.slice(0, 1200) }}{{ selected.bodyMd.length > 1200 ? "…" : "" }}</pre>
             </section>
           </div>
-          <p v-else role="status">No templates in this category.</p>
+          <p v-else role="status">{{ t("templates.noInCategory") }}</p>
           <p v-if="actionError" class="comment-error" role="alert">{{ actionError }}</p>
           <footer class="editorial-dialog-actions">
             <button v-if="canDelete" type="button" class="btn btn-ghost template-delete" :disabled="busy" @click="removeTemplate">
-              {{ confirming ? "Confirm delete" : "Delete template" }}
+              {{ confirming ? t("common.confirmDelete") : t("templates.deleteTemplate") }}
             </button>
-            <button v-if="confirming" type="button" class="btn" :disabled="busy" @click="confirming = false">Cancel</button>
-            <button type="submit" class="btn btn-primary" :disabled="!selected || busy || confirming">Create document</button>
+            <button v-if="confirming" type="button" class="btn" :disabled="busy" @click="confirming = false">{{ t("common.cancel") }}</button>
+            <button type="submit" class="btn btn-primary" :disabled="!selected || busy || confirming">{{ t("templates.createDocument") }}</button>
           </footer>
         </form>
       </DialogContent>

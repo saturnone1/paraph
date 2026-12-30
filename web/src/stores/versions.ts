@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, shallowRef } from "vue";
+import { t } from "../i18n";
 import {
   createVersion, getVersion, getVersionDiff, listVersions, restoreVersion,
   type DiffBlock, type VersionDetail, type VersionSummary,
@@ -61,7 +62,7 @@ export const useVersionsStore = defineStore("versions", () => {
         loadedFirstPage = true;
       }
     } catch (err) {
-      if (request === listRequest) error.value = err instanceof Error ? err.message : "Could not load versions.";
+      if (request === listRequest) error.value = err instanceof Error ? err.message : t("versions.errLoad");
     } finally {
       if (request === listRequest) loading.value = false;
     }
@@ -79,7 +80,7 @@ export const useVersionsStore = defineStore("versions", () => {
       merge(page);
       hasMore.value = page.length === 100;
     } catch (err) {
-      if (token === generation) error.value = err instanceof Error ? err.message : "Could not load older versions.";
+      if (token === generation) error.value = err instanceof Error ? err.message : t("versions.errLoadOlder");
     } finally {
       if (token === generation) loadingOlder.value = false;
     }
@@ -104,7 +105,7 @@ export const useVersionsStore = defineStore("versions", () => {
       detail.value = version;
       diff.value = blocks;
     } catch (err) {
-      if (request === selectionRequest) error.value = err instanceof Error ? err.message : "Could not compare versions.";
+      if (request === selectionRequest) error.value = err instanceof Error ? err.message : t("versions.errCompare");
     } finally {
       if (request === selectionRequest) selecting.value = false;
     }
@@ -124,7 +125,7 @@ export const useVersionsStore = defineStore("versions", () => {
       await select(docId, version.id);
       return token === generation;
     } catch (err) {
-      if (token === generation) error.value = err instanceof Error ? err.message : "Could not save the version.";
+      if (token === generation) error.value = err instanceof Error ? err.message : t("versions.errSave");
       return false;
     } finally {
       if (token === generation) saving.value = false;

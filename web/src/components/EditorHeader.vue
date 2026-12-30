@@ -7,6 +7,7 @@ import { PopoverContent, PopoverRoot, PopoverTrigger } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { ApiClientError, type MarkdownDiffStats } from "../api/client";
+import { t } from "../i18n";
 import { useCommentsStore } from "../stores/comments";
 import { useAuthStore } from "../stores/auth";
 import { useApprovalsStore } from "../stores/approvals";
@@ -80,7 +81,7 @@ async function handleSignOut(): Promise<void> {
         ? err.message
         : err instanceof Error
           ? err.message
-          : "Sign out failed";
+          : t("auth.signOutFailed");
   } finally {
     signingOut.value = false;
   }
@@ -101,22 +102,22 @@ const statusBadgeClass = computed(() => {
 });
 
 const statusLabel = computed(() => {
-  if (session.syncError?.code === "DEMO_BUSY") return "Demo full";
+  if (session.syncError?.code === "DEMO_BUSY") return t("status.demoFull");
   if (session.accessRevoked) {
-    return "Access revoked";
+    return t("status.accessRevoked");
   }
   if (session.accessDenied) {
-    return "Access denied";
+    return t("status.accessDenied");
   }
   switch (session.connectionStatus) {
     case "connected":
-      return "Live";
+      return t("status.live");
     case "offline":
-      return "Offline · keep this tab open";
+      return t("status.offlineKeepOpen");
     case "reconnecting":
-      return "Reconnecting";
+      return t("status.reconnecting");
     case "connecting":
-      return "Connecting";
+      return t("status.connecting");
   }
 });
 
@@ -183,7 +184,7 @@ const statusLabel = computed(() => {
           :data-user-name="peer.name"
           :data-is-self="peer.isSelf ? 'true' : 'false'"
         />
-        <span v-if="session.peers.length > 3" class="presence-count" :title="`${session.peers.length} people here`">
+        <span v-if="session.peers.length > 3" class="presence-count" :title="t('editor.peopleHere', { count: session.peers.length })">
           +{{ session.peers.length - 3 }}
         </span>
       </div>
@@ -196,11 +197,11 @@ const statusLabel = computed(() => {
         class="btn btn-ghost header-action"
         data-testid="open-version-history"
         :aria-expanded="history.open"
-        aria-label="History"
+        :aria-label="t('editor.history')"
         @click="history.open = true"
       >
         <Clock3 :size="14" />
-        <span class="header-action-label">History</span>
+        <span class="header-action-label">{{ t("editor.history") }}</span>
       </button>
 
       <button
@@ -209,11 +210,11 @@ const statusLabel = computed(() => {
         class="btn btn-ghost header-action header-comments"
         data-testid="open-comment-history"
         :aria-expanded="comments.drawerOpen"
-        :aria-label="`Comments · ${comments.open.length} open · ${comments.resolved.length} resolved`"
+        :aria-label="t('editor.commentsAria', { open: comments.open.length, resolved: comments.resolved.length })"
         @click="comments.drawerOpen = !comments.drawerOpen"
       >
         <MessageSquare :size="14" />
-        <span class="header-action-label">Comments</span>
+        <span class="header-action-label">{{ t("editor.comments") }}</span>
         <span class="count-pill" aria-hidden="true">{{ comments.open.length }}</span>
       </button>
 
@@ -229,7 +230,7 @@ const statusLabel = computed(() => {
 
       <PopoverRoot v-model:open="utilitiesOpen">
         <PopoverTrigger v-if="mobile" as-child>
-          <button type="button" class="btn btn-ghost btn-icon header-action" aria-label="More document actions">
+          <button type="button" class="btn btn-ghost btn-icon header-action" :aria-label="t('editor.moreActions')">
             <Ellipsis :size="19" />
           </button>
         </PopoverTrigger>
@@ -238,62 +239,62 @@ const statusLabel = computed(() => {
           :class="mobile ? 'header-utility-menu' : 'header-utilities'"
           v-bind="mobile ? { align: 'end', sideOffset: 6 } : {}"
         >
-          <button v-if="canMove" class="btn btn-ghost btn-icon header-action" title="Move to folder" aria-label="Move to folder"
-            @click="utilitiesOpen = false; moving = true"><FolderInput :size="15" /><span v-if="mobile">Move to folder</span></button>
+          <button v-if="canMove" class="btn btn-ghost btn-icon header-action" :title="t('home.moveToFolder')" :aria-label="t('home.moveToFolder')"
+            @click="utilitiesOpen = false; moving = true"><FolderInput :size="15" /><span v-if="mobile">{{ t("home.moveToFolder") }}</span></button>
           <button
             v-if="canToggleDocs"
             type="button"
             class="btn btn-ghost btn-icon header-action"
             data-testid="toggle-documents-btn"
-            aria-label="Toggle documents"
-            title="Toggle documents"
+            :aria-label="t('editor.toggleDocuments')"
+            :title="t('editor.toggleDocuments')"
             :aria-expanded="docsOpen"
             :aria-controls="docsOpen ? 'document-sidebar' : undefined"
             @click="utilitiesOpen = false; emit('toggleDocs')"
           >
             <FolderTree :size="15" />
-            <span v-if="mobile">{{ docsOpen ? "Hide documents" : "Documents" }}</span>
+            <span v-if="mobile">{{ docsOpen ? t("editor.hideDocuments") : t("common.documents") }}</span>
           </button>
           <button
             v-if="canToggleOutline"
             type="button"
             class="btn btn-ghost btn-icon header-action"
             data-testid="toggle-outline-btn"
-            aria-label="Toggle document outline"
-            title="Toggle document outline"
+            :aria-label="t('editor.toggleOutline')"
+            :title="t('editor.toggleOutline')"
             :aria-expanded="outlineOpen"
             :aria-controls="outlineOpen ? 'document-outline' : undefined"
             @click="utilitiesOpen = false; emit('toggleOutline')"
           >
             <PanelLeft :size="15" />
-            <span v-if="mobile">{{ outlineOpen ? "Hide outline" : "Document outline" }}</span>
+            <span v-if="mobile">{{ outlineOpen ? t("editor.hideOutline") : t("editor.documentOutline") }}</span>
           </button>
           <button
             type="button"
             :class="['btn', 'btn-ghost', 'btn-icon', 'header-action', session.simulateOffline ? 'btn-active-warn' : '']"
             data-testid="toggle-offline"
             :aria-pressed="session.simulateOffline"
-            :aria-label="session.simulateOffline ? 'Reconnect live sync' : 'Simulate offline mode'"
-            :title="session.simulateOffline ? 'Reconnect live sync' : 'Simulate offline mode'"
+            :aria-label="session.simulateOffline ? t('editor.reconnectSync') : t('editor.simulateOffline')"
+            :title="session.simulateOffline ? t('editor.reconnectSync') : t('editor.simulateOffline')"
             :disabled="session.accessRevoked || session.accessDenied || session.docTrashed"
             @click="utilitiesOpen = false; emit('toggleOffline')"
           >
             <WifiOff v-if="session.simulateOffline" :size="14" />
             <Wifi v-else :size="14" />
-            <span v-if="mobile">{{ session.simulateOffline ? "Reconnect live sync" : "Simulate offline" }}</span>
+            <span v-if="mobile">{{ session.simulateOffline ? t("editor.reconnectSync") : t("editor.simulateOfflineShort") }}</span>
           </button>
 
           <button
             type="button"
             class="btn btn-ghost btn-icon header-action"
             data-testid="toggle-theme"
-            :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
-            :title="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+            :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+            :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
             @click="utilitiesOpen = false; session.toggleTheme()"
           >
             <Moon v-if="session.theme === 'light'" :size="14" />
             <Sun v-else :size="14" />
-            <span v-if="mobile">{{ session.theme === "light" ? "Dark theme" : "Light theme" }}</span>
+            <span v-if="mobile">{{ session.theme === "light" ? t("theme.dark") : t("theme.light") }}</span>
           </button>
 
           <template v-if="showSignedInAccount && auth.user">
@@ -313,14 +314,14 @@ const statusLabel = computed(() => {
             <button
               type="button"
               class="btn btn-ghost btn-icon header-action"
-              aria-label="Sign out"
-              title="Sign out"
+              :aria-label="t('auth.signOut')"
+              :title="t('auth.signOut')"
               :disabled="signingOut"
               data-testid="btn-sign-out"
               @click="utilitiesOpen = false; handleSignOut()"
             >
               <LogOut :size="14" />
-              <span v-if="mobile">Sign out</span>
+              <span v-if="mobile">{{ t("auth.signOut") }}</span>
             </button>
           </template>
         </component>
@@ -331,12 +332,12 @@ const statusLabel = computed(() => {
         type="button"
         class="btn btn-primary header-action header-share"
         data-testid="btn-open-share"
-        aria-label="Share"
-        title="Share"
+        :aria-label="t('editor.share')"
+        :title="t('editor.share')"
         @click="emit('openShare')"
       >
         <Share2 :size="14" />
-        <span class="header-action-label">Share</span>
+        <span class="header-action-label">{{ t("editor.share") }}</span>
       </button>
     </div>
     <FolderDialog v-if="moving && canMove" :key="session.docUuid" :action="{ kind: 'Move to folder', docId: session.docUuid,

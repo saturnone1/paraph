@@ -4,6 +4,7 @@ import AuthorName from "./AuthorName.vue";
 import { ArrowLeft, RotateCcw, Star } from "lucide-vue-next";
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onMounted, ref } from "vue";
+import { t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
 import { useVersionsStore } from "../stores/versions";
 import { formatRelativeTime, slotClass } from "../utils/presentation";
@@ -18,9 +19,9 @@ const namedOnly = ref(false);
 const preview = ref(false);
 const confirming = ref(false);
 
-const kindLabels: Record<VersionKind, string> = {
-  auto: "Auto", manual: "Manual", approval: "Approval", restore: "Restore", import: "Import",
-};
+function kindLabel(kind: VersionKind): string {
+  return t(`versions.kind.${kind}`);
+}
 const visibleVersions = computed(() => namedOnly.value ? history.versions.filter(version => version.label) : history.versions);
 const selected = computed(() => history.versions.find(version => version.id === history.selection));
 const previous = computed(() => history.versions.find(version => version.versionNum < (selected.value?.versionNum ?? 0)));
@@ -66,44 +67,44 @@ onMounted(async () => {
         <header class="app-header history-header">
           <div class="history-heading">
             <DialogClose as-child>
-              <button type="button" class="btn" aria-label="Back to editor">
-                <ArrowLeft :size="14" /><span class="history-back-label">Back to editor</span>
+              <button type="button" class="btn" :aria-label="t('versions.backToEditor')">
+                <ArrowLeft :size="14" /><span class="history-back-label">{{ t("versions.backToEditor") }}</span>
               </button>
             </DialogClose>
-            <DialogTitle>Version history</DialogTitle>
+            <DialogTitle>{{ t("versions.title") }}</DialogTitle>
             <span v-if="selected" class="badge">
-              {{ target ? `v${target.versionNum} → v${selected.versionNum}` : `v${selected.versionNum} → Current` }}
+              {{ target ? `v${target.versionNum} → v${selected.versionNum}` : `v${selected.versionNum} → ${t("versions.current")}` }}
             </span>
           </div>
-          <DialogDescription class="sr-only">Browse, compare, and restore document versions.</DialogDescription>
+          <DialogDescription class="sr-only">{{ t("versions.description") }}</DialogDescription>
           <div v-if="selected" class="history-actions">
             <label class="history-check">
               <input v-model="preview" type="checkbox" />
-              Snapshot preview
+              {{ t("versions.snapshotPreview") }}
             </label>
             <button v-if="canWrite" type="button" class="btn btn-primary" :disabled="history.saving" @click="confirming = true">
-              <RotateCcw :size="14" />Restore this version
+              <RotateCcw :size="14" />{{ t("versions.restoreThis") }}
             </button>
           </div>
         </header>
 
         <div v-if="confirming && selected" class="history-notice" role="status">
-          <span>Restore v{{ selected.versionNum }} as a new version? Version history is preserved and collaborators stay connected.</span>
-          <button type="button" class="btn" @click="confirming = false">Cancel</button>
-          <button type="button" class="btn btn-primary" :disabled="history.saving || !canWrite" @click="restore">Confirm restore</button>
+          <span>{{ t("versions.restoreConfirm", { num: selected.versionNum }) }}</span>
+          <button type="button" class="btn" @click="confirming = false">{{ t("common.cancel") }}</button>
+          <button type="button" class="btn btn-primary" :disabled="history.saving || !canWrite" @click="restore">{{ t("versions.confirmRestore") }}</button>
         </div>
         <p v-if="history.error" class="history-notice badge-danger" role="alert">{{ history.error }}</p>
 
         <div class="history-layout">
-          <aside class="history-timeline" aria-label="Version timeline">
+          <aside class="history-timeline" :aria-label="t('versions.timelineAria')">
             <div class="history-timeline-top">
               <div class="seg-group">
-                <button class="seg-btn" :class="{ active: !namedOnly }" type="button" :aria-pressed="!namedOnly" @click="namedOnly = false">All versions</button>
-                <button class="seg-btn" :class="{ active: namedOnly }" type="button" :aria-pressed="namedOnly" @click="namedOnly = true"><Star :size="12" /> Named</button>
+                <button class="seg-btn" :class="{ active: !namedOnly }" type="button" :aria-pressed="!namedOnly" @click="namedOnly = false">{{ t("versions.allVersions") }}</button>
+                <button class="seg-btn" :class="{ active: namedOnly }" type="button" :aria-pressed="namedOnly" @click="namedOnly = true"><Star :size="12" /> {{ t("versions.named") }}</button>
               </div>
               <form v-if="canWrite" class="history-form" @submit.prevent="saveVersion">
-                <input v-model="label" class="text-input" maxlength="200" placeholder="Name current version" aria-label="Version name" />
-                <button type="submit" class="btn" :disabled="history.saving || !label.trim()">Save</button>
+                <input v-model="label" class="text-input" maxlength="200" :placeholder="t('versions.namePlaceholder')" :aria-label="t('versions.versionNameAria')" />
+                <button type="submit" class="btn" :disabled="history.saving || !label.trim()">{{ t("common.save") }}</button>
               </form>
             </div>
             <div class="history-timeline-list" :aria-busy="history.loading || history.loadingOlder">
@@ -118,9 +119,9 @@ onMounted(async () => {
               >
                 <span class="history-version-head">
                   <span>v{{ version.versionNum }} · <time :datetime="version.createdAt">{{ formatRelativeTime(version.createdAt) }}</time></span>
-                  <span class="badge" :class="{ 'badge-ok': version.kind === 'approval' }">{{ kindLabels[version.kind] }}</span>
+                  <span class="badge" :class="{ 'badge-ok': version.kind === 'approval' }">{{ kindLabel(version.kind) }}</span>
                 </span>
-                <span v-if="version.createdByAgentName">Saved by <AuthorName :name="version.createdByAgentName" :agent="!!version.createdByTokenId" /></span>
+                <span v-if="version.createdByAgentName">{{ t("versions.savedByPrefix") }}<AuthorName :name="version.createdByAgentName" :agent="!!version.createdByTokenId" /></span>
                 <strong v-if="version.label">{{ version.label }}</strong>
                 <span v-if="version.authorsSummary.length" class="history-authors">
                   <span v-for="author in authors(version.authorsSummary)" :key="author.actorKey" :class="['history-author', slotClass(author.colorIndex)]">
@@ -128,8 +129,8 @@ onMounted(async () => {
                   </span>
                 </span>
               </button>
-              <p v-if="!history.loading && visibleVersions.length === 0" class="history-muted">{{ namedOnly ? "No named versions yet." : "No versions yet." }}</p>
-              <button v-if="history.hasMore" type="button" class="btn" :disabled="history.loadingOlder" @click="history.loadOlder(session.docUuid)">Load older versions</button>
+              <p v-if="!history.loading && visibleVersions.length === 0" class="history-muted">{{ namedOnly ? t("versions.noNamedVersions") : t("versions.noVersions") }}</p>
+              <button v-if="history.hasMore" type="button" class="btn" :disabled="history.loadingOlder" @click="history.loadOlder(session.docUuid)">{{ t("versions.loadOlder") }}</button>
             </div>
           </aside>
 
@@ -137,17 +138,17 @@ onMounted(async () => {
             <article class="history-sheet" :aria-busy="history.selecting">
               <h1>{{ session.docTitle }}</h1>
               <div v-if="selected" class="doc-meta-row history-document-meta">
-                <span class="doc-meta-tag">{{ preview ? "Snapshot" : "Author diffs" }}</span>
+                <span class="doc-meta-tag">{{ preview ? t("versions.snapshot") : t("versions.authorDiffs") }}</span>
                 <span>v{{ selected.versionNum }}<template v-if="selected.label"> · {{ selected.label }}</template></span>
                 <div v-if="previous && !preview" class="seg-group">
-                  <button type="button" class="seg-btn" :class="{ active: !target }" @click="select(selected.id)">Current</button>
-                  <button type="button" class="seg-btn" :class="{ active: target }" @click="select(selected.id, previous.id)">Previous · v{{ previous.versionNum }}</button>
+                  <button type="button" class="seg-btn" :class="{ active: !target }" @click="select(selected.id)">{{ t("versions.current") }}</button>
+                  <button type="button" class="seg-btn" :class="{ active: target }" @click="select(selected.id, previous.id)">{{ t("versions.previousVersion", { num: previous.versionNum }) }}</button>
                 </div>
               </div>
-              <p v-if="history.selecting" class="history-muted" role="status">Loading version…</p>
+              <p v-if="history.selecting" class="history-muted" role="status">{{ t("versions.loadingVersion") }}</p>
               <pre v-else-if="preview && history.detail" class="history-markdown">{{ history.detail.markdown }}</pre>
               <AuthorDiff v-else-if="history.diff" :blocks="history.diff" />
-              <p v-else-if="!selected" class="history-muted">Select a version to compare it with the current document.</p>
+              <p v-else-if="!selected" class="history-muted">{{ t("versions.selectPrompt") }}</p>
             </article>
           </div>
         </div>

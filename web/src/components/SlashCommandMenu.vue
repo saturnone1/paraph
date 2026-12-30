@@ -5,6 +5,7 @@ import {
 import type { EditorView } from "prosemirror-view";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { closeSlashMenu, type SlashCommand, type SlashCommandId, type SlashMenu } from "../editor/slash-commands";
+import { t } from "../i18n";
 
 const props = defineProps<{ menu: SlashMenu; view: EditorView }>();
 const emit = defineEmits<{ select: [command: SlashCommand]; highlight: [index: number] }>();
@@ -98,7 +99,7 @@ onBeforeUnmount(() => {
     ref="root"
     class="slash-menu"
     role="listbox"
-    aria-label="Insert block"
+    :aria-label="t('slash.insertBlockAria')"
     data-testid="slash-command-menu"
     :style="{ left: `${position.left}px`, top: `${position.top}px` }"
     @mousedown.prevent
@@ -118,6 +119,6 @@ onBeforeUnmount(() => {
       <component :is="icons[item.id]" :size="16" aria-hidden="true" />
       <span>{{ item.label }}</span>
     </button>
-    <p v-if="menu.items.length === 0" class="slash-menu-empty">No matching blocks</p>
+    <p v-if="menu.items.length === 0" class="slash-menu-empty">{{ t("slash.noMatchingBlocks") }}</p>
   </div>
 </template>

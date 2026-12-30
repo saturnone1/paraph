@@ -40,6 +40,8 @@ import { resolveSourceComments } from "../editor/source-comments";
 import {
   closeSlashMenu, highlightSlashCommand, runSlashCommand, SlashCommands, type SlashCommand, type SlashMenu,
 } from "../editor/slash-commands";
+import { t } from "../i18n";
+import { localizeMarkdownWarnings } from "../i18n/translate-server";
 import { usePaletteStore, type PaletteAction } from "../stores/palette";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { useAuthStore } from "../stores/auth";
@@ -150,7 +152,7 @@ const shareDialogRequested = ref(false);
 watch(shareDialogOpen, (open) => { if (open) shareDialogRequested.value = true; });
 
 const RawMarkdownEditor = defineLazyTool(() => import("./RawMarkdownEditor.vue"), {
-  name: "the Markdown editor",
+  name: () => t("app.toolMarkdownEditor"),
   open: markdown,
   onFailure: (wasOpen) => {
     if (!wasOpen) return;
@@ -159,16 +161,16 @@ const RawMarkdownEditor = defineLazyTool(() => import("./RawMarkdownEditor.vue")
   },
 });
 const ReviewSignOffPanel = defineLazyTool(() => import("./ReviewSignOffPanel.vue"), {
-  name: "review and approvals",
+  name: () => t("app.toolReviewApprovals"),
   open: toRef(approvals, "open"),
 });
 const ShareDialog = defineLazyTool(() => import("./ShareDialog.vue"), {
-  name: "sharing settings",
+  name: () => t("app.toolSharingSettings"),
   open: shareDialogOpen,
   onFailure: () => { shareDialogRequested.value = false; },
 });
 const VersionHistoryDrawer = defineLazyTool(() => import("./VersionHistoryDrawer.vue"), {
-  name: "version history",
+  name: () => t("app.toolVersionHistory"),
   open: toRef(versions, "open"),
 });
 const source = ref<InstanceType<typeof RawMarkdownEditor>>();
@@ -248,7 +250,7 @@ const sourceComments = computed(() => {
 const imageUpload = {
   docId: () => session.docUuid,
   canUpload: () => Boolean(!auth.demo && session.docUuid && !markdown.value && sourceMode.value === "edit"),
-  onError: (error: unknown) => showOperationError("Could not insert image", error),
+  onError: (error: unknown) => showOperationError(t("editor.couldNotInsertImage"), error),
 };
 let collabClient: DocCollabClient | null = null;
 let pendingSocket: ReturnType<typeof openDocumentSocket> | undefined;
@@ -456,7 +458,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
       document.title = `${record.title} · Paraph`;
       userRole = record.effectiveRole ?? "view";
       initialMode = defaultModeForRole(userRole);
-      userName = auth.user?.displayName ?? "Guest";
+      userName = auth.user?.displayName ?? t("common.guest");
       userColor = auth.user?.colorIndex ?? 0;
 
       if (record.trashedAt !== null) {
@@ -591,11 +593,11 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
             code: authMsg.errorCode,
             reason: authMsg.reason ?? "",
           };
-          suggestions.notify(authMsg.reason || "The server rejected a change");
+          suggestions.notify(authMsg.reason || t("editor.serverRejectedChange"));
         }
       },
       onDemoFull: () => {
-        session.syncError = { code: "DEMO_BUSY", reason: "The demo is full right now. Try again in a few minutes." };
+        session.syncError = { code: "DEMO_BUSY", reason: t("editor.demoBusyReason") };
         syncEditorEditable();
       },
       onWriteRejected: (reason) => suggestions.notify(reason),
@@ -604,7 +606,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
         session.accessRevokedReason = reason ?? "";
         session.syncError = {
           code: "ERR_ACCESS_REVOKED",
-          reason: reason ?? "Access revoked",
+          reason: reason ?? t("status.accessRevoked"),
         };
         shareDialogOpen.value = false;
         syncEditorEditable();
@@ -712,7 +714,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
           else if (session.mode === "editing") view.dispatch(view.state.tr.insertText(text, from, to));
         },
         show: menu => { wikiMenu.value = menu; },
-        error: error => showOperationError("Could not load documents", error),
+        error: error => showOperationError(t("editor.couldNotLoadDocuments"), error),
       }),
       SlashCommands.configure({
         isEnabled: () => session.mode === "editing",
@@ -938,7 +940,7 @@ watch(
         if (thread.status === "open" || thread.suggestionId) comments.drawerOpen = false;
         clearLink("comment", commentKey);
       } else if (!threadHasCard && roomSynced && commentsLoaded) {
-        suggestions.notify("This comment is no longer available.");
+        suggestions.notify(t("editor.commentUnavailable"));
         clearLink("comment", commentKey);
       }
     }
@@ -954,7 +956,7 @@ watch(
         });
         clearLink("suggestion", suggestionKey);
       } else if (!hasSuggestion && roomSynced) {
-        suggestions.notify("This suggestion is no longer available.");
+        suggestions.notify(t("editor.suggestionUnavailable"));
         clearLink("suggestion", suggestionKey);
       }
     }
@@ -1077,7 +1079,9 @@ function showOperationError(message: string, error: unknown) {
 }
 
 function notifyImported(stats: MarkdownDiffStats) {
-  suggestions.notify(stats.warnings.length ? stats.warnings.join(" ") : `Imported Markdown · ${stats.blocksInserted} added · ${stats.blocksModified} changed · ${stats.blocksDeleted} removed`);
+  suggestions.notify(stats.warnings.length
+    ? localizeMarkdownWarnings(stats.warnings).join(" ")
+    : t("editor.importedSummary", { added: stats.blocksInserted, changed: stats.blocksModified, removed: stats.blocksDeleted }));
 }
 
 function handleAddImage() {
@@ -1088,7 +1092,7 @@ function selectSurface(next: boolean, focus = false) {
   if (!sourceDoc.value || !session.isHydrated || isSessionLocked()) return false;
   if (next === markdown.value) return true;
   if (source.value?.finishEditing() === false) return false;
-  if (!next && source.value?.warnings.length) suggestions.notify(source.value.warnings.join(" "));
+  if (!next && source.value?.warnings.length) suggestions.notify(localizeMarkdownWarnings(source.value.warnings).join(" "));
   focusMarkdown.value = next && focus;
   markdown.value = next;
   syncEditorEditable();
@@ -1100,7 +1104,7 @@ function showRichForNavigation(deepLinkKey?: string) {
   if (!markdown.value) return true;
   if (sourceMode.value === "suggest" && source.value?.dirty) {
     if (!deepLinkKey || !blockedDeepLinks.has(deepLinkKey)) {
-      suggestions.notify("Submit or discard your Markdown draft first");
+      suggestions.notify(t("editor.submitOrDiscardDraft"));
       if (deepLinkKey) blockedDeepLinks.add(deepLinkKey);
     }
     return false;
@@ -1129,8 +1133,8 @@ async function jumpToHeading(pos: number, focusEditor = true) {
 const unregisterPalette = palette.registerActions(() => {
   const actions: PaletteAction[] = [];
   if (!session.isHydrated || isSessionLocked()) return actions;
-  actions.push({ id: "outline", label: "Toggle document outline", icon: PanelLeft, run: toggleOutline });
-  if (docsSpace.value) actions.push({ id: "documents", label: "Toggle documents", icon: FolderTree, run: toggleDocs });
+  actions.push({ id: "outline", label: t("palette.toggleOutline"), icon: PanelLeft, run: toggleOutline });
+  if (docsSpace.value) actions.push({ id: "documents", label: t("palette.toggleDocuments"), icon: FolderTree, run: toggleDocs });
   for (const { pos, title, level } of outlineHeadings.value) {
     actions.push({
       id: `heading-${pos}`, label: title, group: "Jump to Heading", detail: `H${level}`,
@@ -1138,40 +1142,40 @@ const unregisterPalette = palette.registerActions(() => {
     });
   }
   if (session.canEditRole && session.mode !== "editing") {
-    actions.push({ id: "editing", label: "Switch to Editing", icon: Pencil, run: () => handleSelectMode("editing") });
+    actions.push({ id: "editing", label: t("palette.switchEditing"), icon: Pencil, run: () => handleSelectMode("editing") });
   }
   if (session.canSuggestRole && session.mode !== "suggesting") {
-    actions.push({ id: "suggesting", label: "Switch to Suggesting", icon: PenLine, run: () => handleSelectMode("suggesting") });
+    actions.push({ id: "suggesting", label: t("palette.switchSuggesting"), icon: PenLine, run: () => handleSelectMode("suggesting") });
   }
   if (session.mode !== "viewing") {
-    actions.push({ id: "viewing", label: "Switch to Viewing", icon: Eye, run: () => handleSelectMode("viewing") });
+    actions.push({ id: "viewing", label: t("palette.switchViewing"), icon: Eye, run: () => handleSelectMode("viewing") });
   }
   actions.push({
-    id: "surface", label: "Toggle Rich / Markdown", icon: CodeXml,
+    id: "surface", label: t("palette.toggleRichMarkdown"), icon: CodeXml,
     run: () => { selectSurface(!markdown.value, true); },
   });
   if (suggestions.canReview && suggestions.openSuggestions.length > 0) {
     actions.push(
-      { id: "accept-all", label: "Accept all suggestions", icon: Check, run: suggestions.acceptAll },
-      { id: "reject-all", label: "Reject all suggestions", icon: X, run: suggestions.rejectAll },
+      { id: "accept-all", label: t("palette.acceptAllSuggestions"), icon: Check, run: suggestions.acceptAll },
+      { id: "reject-all", label: t("palette.rejectAllSuggestions"), icon: X, run: suggestions.rejectAll },
     );
   }
   if (session.docUuid) {
     actions.push({
-      id: "comment-history", label: "Toggle Comment History", icon: History,
+      id: "comment-history", label: t("palette.toggleCommentHistory"), icon: History,
       run: () => { comments.drawerOpen = !comments.drawerOpen; },
     });
     actions.push({
-      id: "open-history", label: "Open version history", icon: History,
+      id: "open-history", label: t("palette.openVersionHistory"), icon: History,
       run: () => { versions.open = true; },
     });
     if (approvals.report !== null) {
       actions.push({
-        id: "open-review", label: "Open review and approvals", icon: ShieldCheck,
+        id: "open-review", label: t("palette.openReview"), icon: ShieldCheck,
         run: () => { approvals.open = true; },
       });
     }
-    if (session.canManageSharing) actions.push({ id: "share", label: "Open Share", icon: Share2, run: handleOpenShare });
+    if (session.canManageSharing) actions.push({ id: "share", label: t("palette.openShare"), icon: Share2, run: handleOpenShare });
   }
   return actions;
 });
@@ -1232,7 +1236,7 @@ async function confirmLeave(): Promise<boolean> {
   if (session.connectionStatus === "connected" && collabClient?.hasUnsentEdits()) {
     await collabClient.waitForSave();
   }
-  return !hasDraft() || window.confirm("Leave and lose unsaved edits?");
+  return !hasDraft() || window.confirm(t("editor.leaveConfirm"));
 }
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
@@ -1301,7 +1305,7 @@ onBeforeUnmount(() => {
 
     <div v-if="session.syncError?.code === 'DEMO_BUSY'" class="doc-trashed-banner" role="alert">
       {{ session.syncError.reason }}
-      <RouterLink to="/" class="btn">Back to Documents</RouterLink>
+      <RouterLink to="/" class="btn">{{ t("common.backToDocuments") }}</RouterLink>
     </div>
 
     <div
@@ -1310,9 +1314,9 @@ onBeforeUnmount(() => {
       role="status"
       data-testid="doc-trashed-banner"
     >
-      <span>Document moved to Trash</span>
+      <span>{{ t("editor.docMovedToTrash") }}</span>
       <RouterLink to="/" class="btn" data-testid="btn-trashed-back-home">
-        Back to Documents
+        {{ t("common.backToDocuments") }}
       </RouterLink>
     </div>
 
@@ -1323,14 +1327,12 @@ onBeforeUnmount(() => {
       data-testid="access-revoked-banner"
     >
       <span>
-        Access revoked{{
-          session.accessRevokedReason
-            ? `: ${session.accessRevokedReason}`
-            : ""
-        }}
+        {{ session.accessRevokedReason
+          ? t("editor.accessRevokedWithReason", { reason: session.accessRevokedReason })
+          : t("editor.accessRevoked") }}
       </span>
       <RouterLink to="/" class="btn" data-testid="btn-revoked-back-home">
-        Back to Documents
+        {{ t("common.backToDocuments") }}
       </RouterLink>
     </div>
 
@@ -1340,9 +1342,9 @@ onBeforeUnmount(() => {
       role="alert"
       data-testid="access-denied-banner"
     >
-      <span>Access denied</span>
+      <span>{{ t("editor.accessDenied") }}</span>
       <RouterLink to="/" class="btn" data-testid="btn-denied-back-home">
-        Back to Documents
+        {{ t("common.backToDocuments") }}
       </RouterLink>
     </div>
 
@@ -1367,8 +1369,8 @@ onBeforeUnmount(() => {
     />
 
     <div v-if="reviewRequested" class="signoff-banner" role="status">
-      <strong>Your review is requested</strong>
-      <button type="button" class="btn" @click="approvals.open = true">Review document</button>
+      <strong>{{ t("editor.reviewRequestedBanner") }}</strong>
+      <button type="button" class="btn" @click="approvals.open = true">{{ t("editor.reviewDocument") }}</button>
     </div>
     <ReviewBar v-if="!epochConflict" @focus="focusMarginCard($event, true)" @undo="undoReview" />
     <main class="editor-workspace" :class="{ 'with-drawer': comments.drawerOpen }">
@@ -1384,7 +1386,7 @@ onBeforeUnmount(() => {
         :comments="sourceComments"
         :anchored-texts="anchoredTexts"
         :undo-manager="editorRef && loroUndoPluginKey.getState(editorRef.state)?.undoManager"
-        @error="showOperationError('Could not save Markdown', $event)"
+        @error="showOperationError(t('editor.couldNotSaveMarkdown'), $event)"
       />
       <DocumentOutlineRail v-if="outlineVisible" :editor="editorRef" :viewport="outlineViewport"
         :headings="outlineHeadings" :words="outlineWords"
@@ -1397,9 +1399,9 @@ onBeforeUnmount(() => {
               <h1 class="print-document-title">{{ session.docTitle || session.docId }}</h1>
               <div v-if="session.docUuid" class="doc-meta-row">
                 <span v-for="tag in session.docTags" :key="tag" class="doc-meta-tag">#{{ tag }}</span>
-                <span v-if="session.docOwnerName"><strong>Owner:</strong> {{ session.docOwnerName }}</span>
+                <span v-if="session.docOwnerName"><strong>{{ t("editor.ownerPrefix") }}</strong> {{ session.docOwnerName }}</span>
                 <time v-if="session.docUpdatedAt" :datetime="session.docUpdatedAt" class="tabular">
-                  Updated {{ formatRelativeTime(session.docUpdatedAt).toLowerCase() }}
+                  {{ t("time.updated", { time: formatRelativeTime(session.docUpdatedAt) }) }}
                 </time>
               </div>
             </div>
@@ -1425,7 +1427,7 @@ onBeforeUnmount(() => {
       <CommentInspector :mobile="mobile" :can-comment="canComment" :can-reply="canReplyToSuggestion" @focus="focusMarginCard($event, true)" />
     </main>
 
-    <div v-if="wikiMenu" id="wiki-options" class="slash-menu wiki-menu" role="listbox" aria-label="Link to document"
+    <div v-if="wikiMenu" id="wiki-options" class="slash-menu wiki-menu" role="listbox" :aria-label="t('editor.linkToDocument')"
       :style="{ left: wikiMenu.left + 'px', top: wikiMenu.top + 'px' }" @mousedown.prevent>
       <button v-for="(item, i) in wikiMenu.items" :key="item.slug" :id="'wiki-option-' + item.slug" role="option" tabindex="-1"
         :aria-selected="wikiMenu.index === i" @click="wikiMenu.choose(item)"><strong>{{ item.title }}</strong><small>{{ item.slug }}</small></button>

@@ -57,6 +57,7 @@ import {
 
 import { h, render } from "vue";
 import AuthorName from "../components/AuthorName.vue";
+import { t } from "../i18n";
 import { authorSlotFromId, isAgentActor, slotClass } from "../utils/presentation";
 
 const suggestingModePluginKey = new PluginKey("paraphSuggestingMode");
@@ -821,8 +822,10 @@ const SuggestionBlockAttributes = Extension.create<SuggestionColorOptions>({
 
 interface CodePreview {
   name: string;
-  title: string;
-  noun: string;
+  title: () => string;
+  showLabel: () => string;
+  showSourceLabel: () => string;
+  renderingText: () => string;
   /** Re-render when the app theme changes. */
   themed: boolean;
   render: (source: string, signal: AbortSignal) => Promise<Element>;
@@ -832,19 +835,23 @@ interface CodePreview {
 const previews = new Map<string, CodePreview>([
   ["mermaid", {
     name: "mermaid",
-    title: "Diagram",
-    noun: "diagram",
+    title: () => t("codeBlock.diagram"),
+    showLabel: () => t("codeBlock.showDiagram"),
+    showSourceLabel: () => t("codeBlock.showDiagramSource"),
+    renderingText: () => t("codeBlock.renderingDiagram"),
     themed: true,
     render: (source, signal) => renderMermaid(source, document.documentElement.dataset.theme === "dark", signal),
-    failure: () => "Could not render this diagram. Open Source to check its syntax.",
+    failure: () => t("codeBlock.diagramError"),
   }],
   ["math", {
     name: "math",
-    title: "Math",
-    noun: "math",
+    title: () => t("codeBlock.math"),
+    showLabel: () => t("codeBlock.showMath"),
+    showSourceLabel: () => t("codeBlock.showMathSource"),
+    renderingText: () => t("codeBlock.renderingMath"),
     themed: false,
     render: renderMath,
-    failure: (error) => error instanceof MathRenderError ? error.message : "Could not render this equation.",
+    failure: (error) => error instanceof MathRenderError ? error.message : t("codeBlock.mathRenderError"),
   }],
 ]);
 
@@ -882,9 +889,9 @@ export function createParaphEditorExtensions(
           bar.contentEditable = "false";
           const select = document.createElement("select");
           select.dataset.testid = "codeblock-lang-select";
-          select.setAttribute("aria-label", "Code language");
+          select.setAttribute("aria-label", t("codeBlock.languageAria"));
           for (const language of codeLanguages) {
-            select.add(new Option(language === "plaintext" ? "Plain text" : language, language));
+            select.add(new Option(language === "plaintext" ? t("codeBlock.plainText") : language, language));
           }
           const printLabel = document.createElement("span");
           printLabel.className = "code-print-language";
@@ -936,8 +943,8 @@ export function createParaphEditorExtensions(
             toggle.hidden = !kind;
             if (kind) {
               toggle.dataset.testid = `${kind.name}-view-toggle`;
-              toggle.textContent = sourceOpen ? kind.title : "Source";
-              toggle.setAttribute("aria-label", sourceOpen ? `Show ${kind.noun}` : `Show ${kind.noun} source`);
+              toggle.textContent = sourceOpen ? kind.title() : t("codeBlock.source");
+              toggle.setAttribute("aria-label", sourceOpen ? kind.showLabel() : kind.showSourceLabel());
               surface.className = `${kind.name}-preview`;
               surface.dataset.testid = `${kind.name}-preview`;
             }
@@ -959,7 +966,7 @@ export function createParaphEditorExtensions(
             pending = controller;
             const { signal } = controller;
             const source = current.textContent;
-            surface.textContent = `Rendering ${kind.noun}…`;
+            surface.textContent = kind.renderingText();
             timer = setTimeout(async () => {
               try {
                 const rendered = await kind.render(source, signal);

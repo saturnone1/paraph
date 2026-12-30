@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Bot, Terminal } from "lucide-vue-next";
 import { computed } from "vue";
+import { t } from "../i18n";
 import { authorAttribution } from "../utils/presentation";
 import { toolIcon } from "../utils/tool-icons";
 
@@ -13,13 +14,13 @@ const icon = computed(() => toolIcon(author.value.tool));
   <span class="author-name" :title="author.label">
     <strong v-if="author.person">{{ author.person }}</strong>
     <span v-if="author.tool" class="author-tool">
-      <template v-if="author.person"> via </template>
+      <template v-if="author.person">{{ t("author.via") }}</template>
       <Bot v-if="icon === 'bot'" :size="14" aria-hidden="true" />
       <Terminal v-else-if="icon === 'terminal'" :size="14" aria-hidden="true" />
       <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path :d="icon" /></svg>
       <span>{{ author.tool }}</span>
     </span>
-    <span v-if="agent" class="sr-only">, agent</span>
+    <span v-if="agent" class="sr-only">{{ t("author.agentSr") }}</span>
   </span>
 </template>
 

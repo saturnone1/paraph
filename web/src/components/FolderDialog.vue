@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { createFolder, deleteFolder, listFolders, updateDocMeta, updateFolder, type Folder } from "../api/client";
+import { t } from "../i18n";
 
 export type FolderAction =
   | { kind: "New folder"; parentId: string | null; teamId: string | null }
@@ -15,6 +16,15 @@ const folders = ref<Folder[]>([]);
 const name = ref(action.kind === "Rename folder" ? action.folder.name : "");
 const destination = ref((action.kind === "Move folder" ? action.folder.parentId : action.kind === "Move to folder" ? action.folderId : null) ?? "");
 const moving = action.kind === "Move folder" || action.kind === "Move to folder";
+const dialogTitle = computed(() => {
+  switch (action.kind) {
+    case "New folder": return t("folder.newFolder");
+    case "Rename folder": return t("folder.renameFolder");
+    case "Move folder": return t("folder.moveFolder");
+    case "Delete folder": return t("folder.deleteTitle", { name: action.folder.name });
+    case "Move to folder": return t("folder.moveToFolder");
+  }
+});
 const busy = ref(false);
 const error = ref("");
 const choices = computed(() => {
@@ -62,16 +72,16 @@ async function save() {
   <Teleport to="body">
     <dialog ref="dialog" aria-labelledby="folder-dialog-title" class="folder-dialog" @cancel.prevent="!busy && emit('close')">
       <form @submit.prevent="save">
-        <h2 id="folder-dialog-title">{{ action.kind }}<template v-if="action.kind === 'Delete folder'"> “{{ action.folder.name }}”?</template></h2>
-        <p v-if="action.kind === 'Delete folder'">Subfolders will also be deleted. Documents move to the space root.</p>
-        <input v-if="action.kind === 'New folder' || action.kind === 'Rename folder'" v-model.trim="name" aria-label="Folder name" autofocus maxlength="120" required>
-        <select v-if="moving" v-model="destination" aria-label="Destination folder" :disabled="busy">
-          <option value="">Space root</option>
+        <h2 id="folder-dialog-title">{{ dialogTitle }}</h2>
+        <p v-if="action.kind === 'Delete folder'">{{ t("folder.deleteWarning") }}</p>
+        <input v-if="action.kind === 'New folder' || action.kind === 'Rename folder'" v-model.trim="name" :aria-label="t('folder.folderNameAria')" autofocus maxlength="120" required>
+        <select v-if="moving" v-model="destination" :aria-label="t('folder.destinationAria')" :disabled="busy">
+          <option value="">{{ t("folder.spaceRoot") }}</option>
           <option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.path }}</option>
         </select>
         <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
-        <footer><button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>
-          <button class="btn btn-primary" :disabled="busy">{{ action.kind === 'Delete folder' ? 'Delete' : moving ? 'Move' : 'Save' }}</button></footer>
+        <footer><button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t("common.cancel") }}</button>
+          <button class="btn btn-primary" :disabled="busy">{{ action.kind === 'Delete folder' ? t('common.delete') : moving ? t('folder.move') : t('common.save') }}</button></footer>
       </form>
     </dialog>
   </Teleport>

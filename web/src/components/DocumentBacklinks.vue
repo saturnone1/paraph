@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { listBacklinks } from "../api/client";
+import { t } from "../i18n";
 const props = defineProps<{ docId: string }>();
 const links = ref<Awaited<ReturnType<typeof listBacklinks>>>([]);
 const error = ref("");
@@ -16,11 +17,11 @@ watch(() => props.docId, async (id, _, cleanup) => {
 }, { immediate: true });
 </script>
 <template>
-  <section v-if="links.length || error" class="backlinks reading-measure" aria-label="Backlinks">
-    <h2>Backlinks</h2>
+  <section v-if="links.length || error" class="backlinks reading-measure" :aria-label="t('backlinks.title')">
+    <h2>{{ t("backlinks.title") }}</h2>
     <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
     <RouterLink v-for="link in links" :key="link.slug" :to="'/d/' + link.slug">{{ link.title }}
-      <small>{{ link.teamName ?? 'Personal' }}</small>
+      <small>{{ link.teamName ?? t("common.personal") }}</small>
     </RouterLink>
   </section>
 </template>

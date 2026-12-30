@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Copy } from "lucide-vue-next";
 import { ref, watch } from "vue";
+import { t } from "../i18n";
 
 const props = defineProps<{ value: string; label: string }>();
 const feedback = ref<"idle" | "copied" | "failed">("idle");
@@ -23,8 +24,8 @@ async function copy() {
 </script>
 
 <template>
-  <button type="button" class="btn btn-sm token-copy-button" :aria-label="`Copy ${label}`" @click="copy">
+  <button type="button" class="btn btn-sm token-copy-button" :aria-label="t('tokens.copyAria', { label })" @click="copy">
     <Copy :size="13" aria-hidden="true" />
-    <span aria-live="polite">{{ feedback === "copied" ? "Copied" : feedback === "failed" ? "Copy failed" : "Copy" }}</span>
+    <span aria-live="polite">{{ feedback === "copied" ? t("common.copied") : feedback === "failed" ? t("common.copyFailed") : t("common.copy") }}</span>
   </button>
 </template>

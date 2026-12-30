@@ -2,6 +2,7 @@
 import { PanelLeftClose } from "lucide-vue-next";
 import type { Editor } from "@tiptap/vue-3";
 import { ref, watchEffect } from "vue";
+import { t } from "../i18n";
 
 export interface OutlineHeading {
   index: number;
@@ -61,13 +62,13 @@ watchEffect((onCleanup) => {
 <template>
   <aside id="document-outline" class="outline-rail" data-testid="document-outline-rail" aria-labelledby="outline-title">
     <header class="outline-header">
-      <h2 id="outline-title">Outline</h2>
-      <button class="btn btn-ghost btn-icon" type="button" aria-label="Close outline" @click="emit('close')">
+      <h2 id="outline-title">{{ t("outline.title") }}</h2>
+      <button class="btn btn-ghost btn-icon" type="button" :aria-label="t('outline.closeAria')" @click="emit('close')">
         <PanelLeftClose :size="16" />
       </button>
     </header>
-    <p class="outline-stats" data-testid="outline-stats">{{ words }} {{ words === 1 ? "word" : "words" }}<template v-if="words > 0"> · {{ Math.ceil(words / 200) }} min read</template></p>
-    <nav v-if="headings.length" aria-label="Document headings">
+    <p class="outline-stats" data-testid="outline-stats">{{ words === 1 ? t("outline.wordsOne") : t("outline.wordsMany", { count: words }) }}<template v-if="words > 0"> · {{ t("outline.minRead", { minutes: Math.ceil(words / 200) }) }}</template></p>
+    <nav v-if="headings.length" :aria-label="t('outline.headingsAria')">
       <ol>
         <li v-for="heading in headings" :key="heading.index" :data-level="heading.level">
           <button type="button" :aria-current="active === heading.index ? 'location' : undefined"
@@ -75,6 +76,6 @@ watchEffect((onCleanup) => {
         </li>
       </ol>
     </nav>
-    <p v-else class="outline-empty">No headings yet.</p>
+    <p v-else class="outline-empty">{{ t("outline.noHeadings") }}</p>
   </aside>
 </template>

@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
 import { useTeamsStore } from "../stores/teams";
@@ -30,7 +31,7 @@ export function useDocumentSidebar(outlineVisible: Ref<boolean>, closeOutline: (
     const stay = space.value?.teamId === teamId && space.value.showByDefault;
     space.value = {
       teamId,
-      name: teamId ? session.docTeamName ?? "Team" : "Personal",
+      name: teamId ? session.docTeamName ?? t("common.team") : t("common.personal"),
       showByDefault: stay || Boolean(teamId || session.docFolderId),
     };
   }, { immediate: true });

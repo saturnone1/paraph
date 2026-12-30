@@ -5,6 +5,7 @@ import { AlertTriangle, Check, ShieldCheck, X } from "lucide-vue-next";
 import { DialogClose, DialogContent, DialogDescription, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { listDocTeams, type ApprovalDecision, type ApprovalReviewer, type DocTeamGrantRecord } from "../api/client";
+import { memberCountLabel, roleLabel, t } from "../i18n";
 import { useApprovalsStore } from "../stores/approvals";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
@@ -44,11 +45,11 @@ const candidates = computed(() => eligible.value.filter(member =>
 const requested = computed(() => selected.value.filter(id => eligible.value.some(member => member.userId === id)));
 const isReviewer = computed(() => approvals.reviewers.some(reviewer => reviewer.reviewerId === auth.user?.id));
 
-const statuses: Record<ApprovalReviewer["status"], { label: string; style: string }> = {
-  pending: { label: "Pending", style: "" },
-  approved: { label: "Approved", style: "badge-ok" },
-  changes_requested: { label: "Changes requested", style: "badge-danger" },
-};
+const statuses = computed<Record<ApprovalReviewer["status"], { label: string; style: string }>>(() => ({
+  pending: { label: t("review.pending"), style: "" },
+  approved: { label: t("review.approved"), style: "badge-ok" },
+  changes_requested: { label: t("review.changesRequested"), style: "badge-danger" },
+}));
 
 function versionReference(id: string) {
   const version = history.versions.find(version => version.id === id);
@@ -89,7 +90,7 @@ watch([() => props.canRequest, () => approvals.open, () => session.docUuid],
       const result = await listDocTeams(docId);
       if (current) grants.value = result;
     } catch (err) {
-      if (current) teamError.value = err instanceof Error ? err.message : "Could not load review teams.";
+      if (current) teamError.value = err instanceof Error ? err.message : t("review.errLoadTeams");
     }
   }, { immediate: true });
 
@@ -104,12 +105,12 @@ onMounted(() => {
     <DialogPortal>
       <DialogContent class="signoff-panel" data-testid="review-sign-off-panel">
         <header class="signoff-header">
-          <DialogTitle><ShieldCheck :size="17" /> Review and approvals</DialogTitle>
+          <DialogTitle><ShieldCheck :size="17" /> {{ t("review.title") }}</DialogTitle>
           <DialogClose as-child>
-            <button class="btn btn-ghost btn-icon" type="button" aria-label="Close review"><X :size="16" /></button>
+            <button class="btn btn-ghost btn-icon" type="button" :aria-label="t('review.closeAria')"><X :size="16" /></button>
           </DialogClose>
         </header>
-        <DialogDescription class="sr-only">Manage reviewers and view review decisions.</DialogDescription>
+        <DialogDescription class="sr-only">{{ t("review.description") }}</DialogDescription>
 
         <div class="signoff-body">
           <div class="signoff-status">
@@ -124,30 +125,30 @@ onMounted(() => {
               class="btn"
               :disabled="approvals.loadingDiff"
               @click="approvals.loadDiff(session.docUuid)"
-            >Diff since approval</button>
+            >{{ t("review.diffSinceApproval") }}</button>
           </div>
-          <p v-if="approvals.reviewAgain" role="alert">The document changed. Review it again before approving.</p>
+          <p v-if="approvals.reviewAgain" role="alert">{{ t("review.changedAgain") }}</p>
           <p v-if="approvals.error" class="history-muted badge-danger" role="alert">{{ approvals.error }}</p>
           <AuthorDiff v-if="changedSinceClick && !approvals.showDiff" :blocks="changedSinceClick" />
           <AuthorDiff v-if="approvals.diff" :blocks="approvals.diff" />
 
           <form v-if="isReviewer && canDecide" class="signoff-card" @submit.prevent="decide('approved')">
-            <label for="signoff-note">Your review</label>
-            <textarea id="signoff-note" v-model="note" class="text-input signoff-note" maxlength="2000" placeholder="Optional note" />
+            <label for="signoff-note">{{ t("review.yourReview") }}</label>
+            <textarea id="signoff-note" v-model="note" class="text-input signoff-note" maxlength="2000" :placeholder="t('review.optionalNote')" />
             <div class="signoff-actions">
               <button class="btn signoff-request-changes" type="button" :disabled="approvals.saving" @click="decide('changes_requested')">
-                <AlertTriangle :size="14" /> Request changes
+                <AlertTriangle :size="14" /> {{ t("review.requestChanges") }}
               </button>
-              <button class="btn btn-primary" type="submit" :disabled="approvals.saving || !approvals.revision || (approvals.showDiff && !approvals.diff)"><Check :size="14" /> Approve</button>
+              <button class="btn btn-primary" type="submit" :disabled="approvals.saving || !approvals.revision || (approvals.showDiff && !approvals.diff)"><Check :size="14" /> {{ t("review.approve") }}</button>
             </div>
           </form>
 
           <section class="signoff-card">
             <div class="signoff-row">
-              <h3>Reviewers</h3>
-              <span v-if="approvals.reviewers.length" class="count-pill">{{ approvals.signed }}/{{ approvals.reviewers.length }} signed</span>
+              <h3>{{ t("review.reviewers") }}</h3>
+              <span v-if="approvals.reviewers.length" class="count-pill">{{ t("review.signedCount", { signed: approvals.signed, total: approvals.reviewers.length }) }}</span>
             </div>
-            <p v-if="!approvals.reviewers.length && !approvals.loading" class="history-muted">No review requested.</p>
+            <p v-if="!approvals.reviewers.length && !approvals.loading" class="history-muted">{{ t("review.noReviewRequested") }}</p>
             <div v-for="reviewer in approvals.reviewers" :key="reviewer.id" class="signoff-reviewer">
               <div class="signoff-row">
                 <span class="signoff-person">
@@ -157,7 +158,7 @@ onMounted(() => {
                 <span class="badge" :class="statuses[reviewer.status].style">{{ statuses[reviewer.status].label }}</span>
               </div>
               <div class="signoff-meta history-muted">
-                <span v-if="reviewer.versionId">Approved <code :title="reviewer.versionId">{{ versionReference(reviewer.versionId) }}</code> · </span>
+                <span v-if="reviewer.versionId">{{ t("review.approvedVersionPrefix") }}<code :title="reviewer.versionId">{{ versionReference(reviewer.versionId) }}</code> · </span>
                 <time :datetime="reviewer.decidedAt ?? reviewer.requestedAt" :title="reviewer.decidedAt ?? reviewer.requestedAt">
                   {{ formatRelativeTime(reviewer.decidedAt ?? reviewer.requestedAt) }}
                 </time>
@@ -167,10 +168,10 @@ onMounted(() => {
           </section>
 
           <form v-if="canRequest" class="signoff-card" @submit.prevent="request">
-            <h3>Request review</h3>
-            <input v-model="filter" class="text-input" placeholder="Filter reviewers" aria-label="Filter reviewers" @keydown.enter.prevent />
+            <h3>{{ t("review.requestReview") }}</h3>
+            <input v-model="filter" class="text-input" :placeholder="t('review.filterReviewers')" :aria-label="t('review.filterReviewers')" @keydown.enter.prevent />
             <p v-if="approvals.memberError" class="history-muted" role="alert">{{ approvals.memberError }}</p>
-            <p v-if="filter.trim() && !candidates.length && !teamCandidates.length" class="history-muted">No matching reviewers</p>
+            <p v-if="filter.trim() && !candidates.length && !teamCandidates.length" class="history-muted">{{ t("review.noMatchingReviewers") }}</p>
             <div v-if="candidates.length" class="signoff-candidates">
               <label v-for="member in candidates" :key="member.userId" class="signoff-row">
                 <span class="signoff-person">
@@ -178,24 +179,24 @@ onMounted(() => {
                   <span :class="['avatar', 'avatar-sm', slotClass(member.colorIndex)]" aria-hidden="true">{{ initialsFor(member.displayName) }}</span>
                   {{ member.displayName }}
                 </span>
-                <span class="history-muted signoff-role">{{ member.role }}</span>
+                <span class="history-muted signoff-role">{{ roleLabel(member.role) }}</span>
               </label>
             </div>
             <p v-if="teamError" class="history-muted" role="alert">{{ teamError }}</p>
-            <div v-if="teamCandidates.length" class="signoff-candidates" role="group" aria-label="Teams">
+            <div v-if="teamCandidates.length" class="signoff-candidates" role="group" :aria-label="t('common.teams')">
               <label v-for="team in teamCandidates" :key="team.teamId" class="signoff-row">
                 <span class="signoff-person">
                   <input v-model="selectedTeams" type="checkbox" :value="team.teamId" />
                   <span :class="['team-dot', slotClass(team.colorIndex)]" aria-hidden="true" />
-                  {{ team.teamName }} <span class="badge">Team</span>
+                  {{ team.teamName }} <span class="badge">{{ t("common.team") }}</span>
                 </span>
-                <span class="history-muted tabular">{{ team.memberCount }} {{ team.memberCount === 1 ? "member" : "members" }}</span>
+                <span class="history-muted tabular">{{ memberCountLabel(team.memberCount) }}</span>
               </label>
             </div>
-            <p class="history-muted">Requesting review replaces the active reviewer set and starts a new round.</p>
+            <p class="history-muted">{{ t("review.requestReplacesNote") }}</p>
             <div class="signoff-actions">
-              <span class="history-muted" role="status">{{ requested.length + requestedTeams.length }} selected</span>
-              <button class="btn btn-primary" type="submit" :disabled="(!requested.length && !requestedTeams.length) || approvals.saving">Request review</button>
+              <span class="history-muted" role="status">{{ t("review.selectedCount", { count: requested.length + requestedTeams.length }) }}</span>
+              <button class="btn btn-primary" type="submit" :disabled="(!requested.length && !requestedTeams.length) || approvals.saving">{{ t("review.requestReview") }}</button>
             </div>
           </form>
         </div>

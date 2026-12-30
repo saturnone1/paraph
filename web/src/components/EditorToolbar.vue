@@ -29,6 +29,7 @@ import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka
 import { type EditorInteractionMode, redo, undo } from "loro-prosemirror";
 import { computed, nextTick, ref, watch } from "vue";
 import type { WasmBlockConversion, WasmNodeAttrs } from "loro-prosemirror";
+import { t } from "../i18n";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { useDocSessionStore } from "../stores/session";
 
@@ -54,12 +55,12 @@ const emit = defineEmits<{
 
 const session = useDocSessionStore();
 const suggestions = useSuggestionsStore();
-const marks = [
-  { name: "bold", title: "Bold", icon: Bold },
-  { name: "italic", title: "Italic", icon: Italic },
-  { name: "strike", title: "Strikethrough", icon: Strikethrough },
-  { name: "code", title: "Inline Code", icon: Code },
-] as const;
+const marks = computed(() => [
+  { name: "bold" as const, title: t("toolbar.bold"), icon: Bold },
+  { name: "italic" as const, title: t("toolbar.italic"), icon: Italic },
+  { name: "strike" as const, title: t("toolbar.strike"), icon: Strikethrough },
+  { name: "code" as const, title: t("toolbar.inlineCode"), icon: Code },
+]);
 const linkOpen = ref(false);
 const selectionLink = ref(false);
 const linkField = ref<HTMLInputElement>();
@@ -254,13 +255,13 @@ function setBlockStyle(event: Event): void {
 </script>
 
 <template>
-  <div class="editor-toolbar" :class="{ 'source-toolbar': markdown }" role="toolbar" aria-label="Formatting">
+  <div class="editor-toolbar" :class="{ 'source-toolbar': markdown }" role="toolbar" :aria-label="t('toolbar.formattingAria')">
     <div v-if="!markdown" ref="tools" class="tool-group formatting-tools" @scroll="updateOverflow">
       <button
         v-if="canAddComment"
         type="button"
         class="tool-btn mobile-add-comment"
-        aria-label="Add comment"
+        :aria-label="t('toolbar.addComment')"
         :disabled="!hasCommentSelection"
         @pointerdown.prevent
         @click="emit('addComment')"
@@ -268,7 +269,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         class="tool-btn"
-        title="Undo (Mod-Z)"
+        :title="t('toolbar.undo')"
         data-testid="btn-undo"
         :disabled="isBlockMutationDisabled || (!session.canUndo && suggestions.checkpoint?.redo !== false)"
         @mousedown.prevent
@@ -279,7 +280,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         class="tool-btn"
-        title="Redo (Mod-Shift-Z)"
+        :title="t('toolbar.redo')"
         data-testid="btn-redo"
         :disabled="isBlockMutationDisabled || (!session.canRedo && !suggestions.checkpoint?.redo)"
         @mousedown.prevent
@@ -292,16 +293,16 @@ function setBlockStyle(event: Event): void {
 
       <select
         class="tool-btn block-style"
-        aria-label="Block style"
+        :aria-label="t('toolbar.blockStyle')"
         :value="editor?.isActive('heading', { level: 1 }) ? 'h1' : editor?.isActive('heading', { level: 2 }) ? 'h2' : editor?.isActive('codeBlock') ? 'code' : editor?.isActive('blockquote') ? 'blockquote' : 'paragraph'"
         :disabled="isMutationDisabled"
         @change="setBlockStyle"
       >
-        <option value="paragraph">Paragraph</option>
-        <option value="h1">Heading 1</option>
-        <option value="h2">Heading 2</option>
-        <option value="blockquote">Blockquote</option>
-        <option :disabled="isBlockMutationDisabled" value="code">Code block</option>
+        <option value="paragraph">{{ t("toolbar.paragraph") }}</option>
+        <option value="h1">{{ t("toolbar.heading1") }}</option>
+        <option value="h2">{{ t("toolbar.heading2") }}</option>
+        <option value="blockquote">{{ t("toolbar.blockquote") }}</option>
+        <option :disabled="isBlockMutationDisabled" value="code">{{ t("toolbar.codeBlock") }}</option>
       </select>
 
       <div class="tool-divider" />
@@ -319,8 +320,8 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         class="tool-btn"
-        aria-label="Insert image"
-        title="Insert image"
+        :aria-label="t('toolbar.insertImage')"
+        :title="t('toolbar.insertImage')"
         :disabled="!canUploadImage"
         @mousedown.prevent
         @click="emit('addImage')"
@@ -331,8 +332,8 @@ function setBlockStyle(event: Event): void {
             type="button"
             class="tool-btn"
             :class="{ 'is-active': editor?.isActive('link') }"
-            title="Link"
-            aria-label="Link"
+            :title="t('toolbar.link')"
+            :aria-label="t('toolbar.link')"
             :disabled="isInlineFormatDisabled || (!editor?.isActive('link') && (editor?.state.selection.empty ?? true))"
             @mousedown.prevent
           ><Link2 :size="15" /></button>
@@ -340,18 +341,18 @@ function setBlockStyle(event: Event): void {
         <PopoverPortal>
           <PopoverContent class="toolbar-link-popover" :side-offset="6" align="start">
             <form class="toolbar-link-form" @submit.prevent="applyLink()">
-              <input v-model="linkAddress" class="text-input" aria-label="Link address" placeholder="Link address" required />
-              <button type="submit" class="btn btn-primary">Apply</button>
-              <button v-if="editor?.isActive('link')" type="button" class="btn btn-ghost" @click="applyLink(true)">Remove</button>
+              <input v-model="linkAddress" class="text-input" :aria-label="t('toolbar.linkAddress')" :placeholder="t('toolbar.linkAddress')" required />
+              <button type="submit" class="btn btn-primary">{{ t("common.apply") }}</button>
+              <button v-if="editor?.isActive('link')" type="button" class="btn btn-ghost" @click="applyLink(true)">{{ t("common.remove") }}</button>
             </form>
-            <p v-if="linkError" class="comment-error" role="alert">Invalid link address</p>
+            <p v-if="linkError" class="comment-error" role="alert">{{ t("toolbar.invalidLink") }}</p>
           </PopoverContent>
         </PopoverPortal>
       </PopoverRoot>
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('codeBlock') ? 'is-active' : '']"
-        title="Code Block"
+        :title="t('toolbar.codeBlock')"
         data-testid="btn-code-block"
         :disabled="isBlockMutationDisabled"
         @mousedown.prevent
@@ -365,7 +366,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('heading', { level: 1 }) ? 'is-active' : '']"
-        title="Heading 1"
+        :title="t('toolbar.heading1')"
         data-testid="btn-h1"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -376,7 +377,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('heading', { level: 2 }) ? 'is-active' : '']"
-        title="Heading 2"
+        :title="t('toolbar.heading2')"
         data-testid="btn-h2"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -388,7 +389,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('bulletList') ? 'is-active' : '']"
-        title="Bullet List"
+        :title="t('toolbar.bulletList')"
         data-testid="btn-bullet-list"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -399,7 +400,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('orderedList') ? 'is-active' : '']"
-        title="Ordered List"
+        :title="t('toolbar.orderedList')"
         data-testid="btn-ordered-list"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -410,7 +411,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('taskList') ? 'is-active' : '']"
-        title="Task List"
+        :title="t('toolbar.taskList')"
         data-testid="btn-task-list"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -421,7 +422,7 @@ function setBlockStyle(event: Event): void {
       <button
         type="button"
         :class="['tool-btn', editor?.isActive('table') ? 'is-active' : '']"
-        title="Insert 3x3 Table"
+        :title="t('toolbar.insertTable')"
         data-testid="btn-table"
         :disabled="isBlockMutationDisabled"
         @mousedown.prevent
@@ -432,7 +433,7 @@ function setBlockStyle(event: Event): void {
       <button
         class="tool-btn scroll-tools"
         type="button"
-        :aria-label="atEnd ? 'First formatting tools' : 'More formatting tools'"
+        :aria-label="atEnd ? t('toolbar.firstTools') : t('toolbar.moreTools')"
         @pointerdown.prevent
         @click="scrollTools"
       >
@@ -442,25 +443,25 @@ function setBlockStyle(event: Event): void {
     </div>
 
     <div class="tool-group surface-tools">
-      <div class="seg-group surface-toggle" role="group" aria-label="Editor surface">
+      <div class="seg-group surface-toggle" role="group" :aria-label="t('toolbar.editorSurface')">
         <button
-          v-for="surface in ['Rich', 'Markdown']"
-          :key="surface"
+          v-for="surface in ([{ id: 'Rich', label: t('toolbar.rich') }, { id: 'Markdown', label: t('toolbar.markdown') }] as const)"
+          :key="surface.id"
           type="button"
           class="seg-btn"
-          :class="{ active: markdown === (surface === 'Markdown') }"
-          :aria-pressed="markdown === (surface === 'Markdown')"
+          :class="{ active: markdown === (surface.id === 'Markdown') }"
+          :aria-pressed="markdown === (surface.id === 'Markdown')"
           :disabled="!session.isHydrated || isDocLocked"
-          @click="emit('selectSurface', surface === 'Markdown')"
-        >{{ surface }}</button>
+          @click="emit('selectSurface', surface.id === 'Markdown')"
+        >{{ surface.label }}</button>
       </div>
       <button
         v-if="session.mode === 'viewing' && suggestions.openSuggestions.length"
         type="button" class="btn btn-ghost btn-sm show-suggestions"
         :aria-pressed="suggestions.showInViewing"
         @click="suggestions.showInViewing = !suggestions.showInViewing"
-      >{{ suggestions.showInViewing ? "Hide suggestions" : `Show suggestions (${suggestions.openSuggestions.length})` }}</button>
-      <div class="seg-group" role="group" aria-label="Interaction mode">
+      >{{ suggestions.showInViewing ? t("toolbar.hideSuggestions") : t("toolbar.showSuggestions", { count: suggestions.openSuggestions.length }) }}</button>
+      <div class="seg-group" role="group" :aria-label="t('toolbar.interactionMode')">
         <button
           type="button"
           :class="['seg-btn', session.mode === 'editing' ? 'active' : '']"
@@ -469,7 +470,7 @@ function setBlockStyle(event: Event): void {
           @click="emit('selectMode', 'editing')"
         >
           <Pencil :size="13" />
-          <span>Editing</span>
+          <span>{{ t("toolbar.editing") }}</span>
         </button>
         <button
           type="button"
@@ -479,7 +480,7 @@ function setBlockStyle(event: Event): void {
           @click="emit('selectMode', 'suggesting')"
         >
           <PenLine :size="13" />
-          <span>Suggesting</span>
+          <span>{{ t("toolbar.suggesting") }}</span>
         </button>
         <button
           type="button"
@@ -489,7 +490,7 @@ function setBlockStyle(event: Event): void {
           @click="emit('selectMode', 'viewing')"
         >
           <Eye :size="13" />
-          <span>Viewing</span>
+          <span>{{ t("toolbar.viewing") }}</span>
         </button>
       </div>
     </div>
@@ -497,23 +498,23 @@ function setBlockStyle(event: Event): void {
   <div
     v-if="selection && !linkOpen"
     class="selection-toolbar" :class="{ 'comment-only': !showFormats }"
-    role="toolbar" aria-label="Text selection"
+    role="toolbar" :aria-label="t('toolbar.textSelection')"
     :style="{ left: selectionLeft + 'px', top: selection.top + 'px' }"
   >
     <template v-if="showFormats">
       <form v-if="selectionLink" class="toolbar-link-form" @submit.prevent="applyLink()" @keydown.esc.stop.prevent="closeLink">
-        <input ref="linkField" v-model="linkAddress" class="text-input" aria-label="Link address"
-          placeholder="Link address" required :aria-invalid="linkError" @input="linkError = false" @keydown.enter.prevent="applyLink()" />
-        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
-        <button v-if="editor?.isActive('link')" type="button" class="btn btn-ghost btn-sm" @click="applyLink(true)">Remove</button>
-        <span v-if="linkError" class="comment-error" role="alert">Cannot apply link</span>
+        <input ref="linkField" v-model="linkAddress" class="text-input" :aria-label="t('toolbar.linkAddress')"
+          :placeholder="t('toolbar.linkAddress')" required :aria-invalid="linkError" @input="linkError = false" @keydown.enter.prevent="applyLink()" />
+        <button type="submit" class="btn btn-primary btn-sm">{{ t("common.apply") }}</button>
+        <button v-if="editor?.isActive('link')" type="button" class="btn btn-ghost btn-sm" @click="applyLink(true)">{{ t("common.remove") }}</button>
+        <span v-if="linkError" class="comment-error" role="alert">{{ t("toolbar.cannotApplyLink") }}</span>
       </form>
       <template v-else>
         <button v-for="mark in marks" :key="mark.name" type="button" class="tool-btn"
           :class="{ 'is-active': editor?.isActive(mark.name) }" :aria-pressed="editor?.isActive(mark.name)"
           :title="mark.title" :aria-label="mark.title" @mousedown.prevent @click="handleInlineFormat(mark.name)"
         ><component :is="mark.icon" :size="14" /></button>
-        <button type="button" class="tool-btn" title="Link" aria-label="Link"
+        <button type="button" class="tool-btn" :title="t('toolbar.link')" :aria-label="t('toolbar.link')"
           :class="{ 'is-active': editor?.isActive('link') }" @mousedown.prevent @click="openLinkEditor(true, true)"
         ><Link2 :size="15" /></button>
         <div class="tool-divider" />
@@ -521,6 +522,6 @@ function setBlockStyle(event: Event): void {
     </template>
     <button v-if="!selectionLink" type="button" class="tool-btn comment-selection-pill" data-testid="add-comment-selection"
       @pointerdown.prevent @click="emit('addComment')"
-    ><MessageSquare :size="13" /> Comment</button>
+    ><MessageSquare :size="13" /> {{ t("toolbar.comment") }}</button>
   </div>
 </template>

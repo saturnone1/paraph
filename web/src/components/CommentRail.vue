@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { alignMarginCards } from "../editor/align-margin-cards";
+import { t } from "../i18n";
 import { DRAFT_COMMENT_ID, useCommentsStore } from "../stores/comments";
 import { useSuggestionsStore } from "../stores/suggestions";
 import SuggestionCard from "./SuggestionCard.vue";
@@ -127,10 +128,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside ref="rail" class="margin-rail comment-rail" aria-label="Margin review">
+  <aside ref="rail" class="margin-rail comment-rail" :aria-label="t('comments.marginReviewAria')">
     <template v-if="!mobile">
       <section v-if="orphans.length" ref="unanchored" class="comment-unanchored" data-testid="unanchored-comments">
-        <h2>Unanchored</h2>
+        <h2>{{ t("comments.unanchored") }}</h2>
         <CommentCard
           v-for="thread in orphans"
           :key="thread.id"

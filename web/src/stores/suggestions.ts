@@ -4,6 +4,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { type LoroDoc, type Subscription, type WasmSuggestionSummary } from "loro-prosemirror/wasm";
 import { type CommentAnchor, type LoroUndoPluginState } from "loro-prosemirror";
 import { ApiClientError, listDocMembers, resolveSuggestions } from "../api/client";
+import { t } from "../i18n";
 import { authorSlotFromId, ownerActorKey, slotClass } from "../utils/presentation";
 import { useCommentsStore } from "./comments";
 import { useDocSessionStore } from "./session";
@@ -142,7 +143,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
   function showError(error: unknown) {
     const detail = error instanceof Error ? error.message : String(error);
     notify(detail.includes("conflicts with changes to its source block")
-      ? "This suggestion conflicts with recent edits to that block and could not be applied."
+      ? t("suggestions.conflictApplyFailed")
       : detail);
   }
 
@@ -205,7 +206,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
     if (!doc || !canReview.value) return;
     const current = doc;
     const item = id ? byId.value.get(id) : undefined;
-    if (id && !item) return notify("Suggestion changed. Review it again.");
+    if (id && !item) return notify(t("suggestions.changed"));
     deciding.value = true;
     nextShortcut = false;
     history?.recordNewCheckpoint();
@@ -219,18 +220,23 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
       const { resolutions, skipped } = result.outcome;
       if (result.decisionId) checkpoint.value = { decisionId: result.decisionId, redo: false, depth };
       const cascaded = resolutions.reduce((count, item) => count + item.cascadedChildIds.length, 0);
-      const verb = action === "accept" ? "Accepted" : "Rejected";
       const count = resolutions.length;
       if (count > 0) {
         if (action === "accept") hapticSuccess();
         else hapticWarning();
       }
-      const applied = count ? `${verb} ${id ? "suggestion" : count === 1 ? "1 suggestion" : `${count} suggestions`}` : "";
-      const nested = cascaded ? ` and ${cascaded} nested ${cascaded === 1 ? "edit" : "edits"}` : "";
-      const conflicts = skipped.length
-        ? `Skipped ${skipped.length} conflicting ${skipped.length === 1 ? "suggestion" : "suggestions"}.`
+      const applied = count
+        ? action === "accept"
+          ? id ? t("suggestions.acceptedSingle") : count === 1 ? t("suggestions.acceptedOne") : t("suggestions.acceptedCount", { count })
+          : id ? t("suggestions.rejectedSingle") : count === 1 ? t("suggestions.rejectedOne") : t("suggestions.rejectedCount", { count })
         : "";
-      notify([applied + nested, conflicts].filter(Boolean).join(". "), count > 0 ? "review" : null);
+      const nested = cascaded
+        ? cascaded === 1 ? t("suggestions.nestedOne") : t("suggestions.nestedMany", { count: cascaded })
+        : "";
+      const conflicts = skipped.length
+        ? skipped.length === 1 ? t("suggestions.skippedOne") : t("suggestions.skippedMany", { count: skipped.length })
+        : "";
+      notify([applied + nested, conflicts].filter(Boolean).join(" "), count > 0 ? "review" : null);
     } catch (error) {
       if (current === doc) showError(error);
     } finally {
@@ -247,7 +253,7 @@ export const useSuggestionsStore = defineStore("suggestions", () => {
         actor_key: session.actorKey, display_name: session.displayName, role: session.role,
       })));
       hapticWarning();
-      notify("Withdrew suggestion", "withdraw");
+      notify(t("suggestions.withdrew"), "withdraw");
     } catch (error) {
       showError(error);
     }

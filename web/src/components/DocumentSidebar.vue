@@ -3,6 +3,7 @@ import { ChevronRight, FileText, Folder as FolderIcon, PanelLeftClose } from "lu
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { listDocs, listFolders, type DocRecord, type Folder } from "../api/client";
 import { openFolders } from "../editor/document-sidebar";
+import { t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
 
 // Keyed by space in the parent, so `teamId` never changes here.
@@ -100,12 +101,12 @@ const rows = computed(() => {
   <aside id="document-sidebar" ref="panel" class="outline-rail document-sidebar" data-testid="document-sidebar" aria-labelledby="document-sidebar-title">
     <header class="outline-header">
       <h2 id="document-sidebar-title" :title="name">{{ name }}</h2>
-      <button class="btn btn-ghost btn-icon" type="button" aria-label="Close documents" @click="emit('close')">
+      <button class="btn btn-ghost btn-icon" type="button" :aria-label="t('sidebar.closeAria')" @click="emit('close')">
         <PanelLeftClose :size="16" />
       </button>
     </header>
     <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
-    <nav aria-label="Documents in this space">
+    <nav :aria-label="t('sidebar.navAria')">
       <ul>
         <li v-for="row in rows" :key="row.id" :style="{ '--depth': row.depth }">
           <button v-if="row.kind === 'folder'" type="button" :aria-expanded="openFolders.has(row.id)" :title="row.label"
@@ -117,7 +118,7 @@ const rows = computed(() => {
             :aria-current="row.slug === session.docId ? 'page' : undefined">
             <FileText :size="14" aria-hidden="true" /><span>{{ row.label }}</span>
           </RouterLink>
-          <p v-else class="document-sidebar-empty">No documents</p>
+          <p v-else class="document-sidebar-empty">{{ t("sidebar.noDocuments") }}</p>
         </li>
       </ul>
     </nav>

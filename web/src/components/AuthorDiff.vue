@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { DiffAuthor, DiffBlock } from "../api/client";
+import { t } from "../i18n";
+import { localizeBlockType } from "../i18n/translate-server";
 import { useApprovalsStore } from "../stores/approvals";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { useVersionsStore } from "../stores/versions";
@@ -13,9 +15,7 @@ const history = useVersionsStore();
 const approvals = useApprovalsStore();
 
 function blockLabel(type: string | undefined): string {
-  if (!type) return "";
-  const words = type.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`);
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return localizeBlockType(type);
 }
 
 const slots = computed(() => {
@@ -50,13 +50,13 @@ function blockTag(block: DiffBlock) {
 <template>
   <div class="history-diff" data-testid="author-diff">
     <p v-if="!blocks.some(block => block.typeChanged || block.attrsChanged || block.segments.some(segment => segment.op !== 'equal'))" class="history-muted">
-      No changes between these versions.
+      {{ t("versions.noChanges") }}
     </p>
     <div v-for="(block, index) in blocks" :key="index" class="history-diff-block">
       <span v-if="block.typeChanged" class="badge">
         {{ blockLabel(block.oldBlock?.type) }} → {{ blockLabel(block.newBlock?.type) }}
       </span>
-      <span v-else-if="block.attrsChanged" class="badge">Block formatting changed</span>
+      <span v-else-if="block.attrsChanged" class="badge">{{ t("versions.blockFormattingChanged") }}</span>
       <component :is="blockTag(block)">
         <template v-for="(segment, segmentIndex) in block.segments" :key="segmentIndex">
           <template v-if="segment.op === 'equal'">{{ segment.text }}</template>

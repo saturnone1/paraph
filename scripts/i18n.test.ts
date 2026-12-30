@@ -1,0 +1,112 @@
+import { afterEach, expect, test } from "bun:test";
+import { en, type MessageKey } from "../web/src/i18n/en";
+import { ko } from "../web/src/i18n/ko";
+import { locale, setLocale, t } from "../web/src/i18n";
+import {
+  localizeApiError,
+  localizeBlockEditError,
+  localizeBlockType,
+  localizeBuiltinTemplate,
+  localizeMarkdownWarnings,
+  localizeSuggestionConflict,
+  localizeSuggestionSummary,
+} from "../web/src/i18n/translate-server";
+import { formatRelativeTime } from "../web/src/utils/presentation";
+
+afterEach(() => {
+  setLocale("ko");
+});
+
+test("ko and en catalogs have identical keys and placeholders", () => {
+  const enKeys = Object.keys(en).sort() as MessageKey[];
+  const koKeys = Object.keys(ko).sort() as MessageKey[];
+  expect(koKeys).toEqual(enKeys);
+
+  const placeholders = (text: string) =>
+    [...text.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]!).sort();
+
+  for (const key of enKeys) {
+    expect(ko[key].length).toBeGreaterThanOrEqual(0);
+    expect(placeholders(ko[key])).toEqual(placeholders(en[key]));
+  }
+});
+
+test("default locale is ko and supports interpolation and switching", () => {
+  expect(locale.value).toBe("ko");
+  expect(t("common.documents")).toBe("문서");
+  expect(t("home.countMany", { count: 5 })).toBe("문서 5개");
+
+  setLocale("en");
+  expect(t("common.documents")).toBe("Documents");
+  expect(t("home.countMany", { count: 5 })).toBe("5 documents");
+});
+
+test("formatRelativeTime renders Korean by default and English when switched", () => {
+  const now = Date.now();
+  expect(formatRelativeTime(new Date(now - 5_000).toISOString())).toBe("방금 전");
+  expect(formatRelativeTime(new Date(now - 10 * 60_000).toISOString())).toBe("10분 전");
+  expect(formatRelativeTime(new Date(now - 10 * 60_000).toISOString(), true)).toBe("10분");
+  expect(formatRelativeTime(new Date(now - 3 * 3600_000).toISOString())).toBe("3시간 전");
+  expect(formatRelativeTime(new Date(now - 30 * 3600_000).toISOString())).toBe("어제");
+  expect(formatRelativeTime(new Date(now - 3 * 86400_000).toISOString())).toBe("3일 전");
+
+  setLocale("en");
+  expect(formatRelativeTime(new Date(now - 5_000).toISOString())).toBe("Just now");
+  expect(formatRelativeTime(new Date(now - 10 * 60_000).toISOString())).toBe("10m ago");
+  expect(formatRelativeTime(new Date(now - 30 * 3600_000).toISOString())).toBe("Yesterday");
+});
+
+test("server API errors and WASM messages localize to Korean", () => {
+  expect(localizeApiError("INVALID_CREDENTIALS", 401, "Invalid email or password")).toBe(
+    "이메일 또는 비밀번호가 올바르지 않습니다.",
+  );
+  expect(localizeApiError("DOC_TRASHED", 410, "Document is in trash")).toContain("휴지통");
+  expect(localizeApiError("UNKNOWN_CODE", 500, "boom")).toBe("서버 오류가 발생했습니다 (HTTP 500).");
+
+  expect(localizeSuggestionSummary('Replace: "old" -> "new"', "replace")).toEqual({
+    label: "교체:",
+    deleted: '"old"',
+    inserted: '"new"',
+    detail: undefined,
+    fullText: '교체: "old" → "new"',
+  });
+  expect(localizeSuggestionSummary('Add: "hello"', "insert")).toEqual({
+    label: "추가:",
+    inserted: '"hello"',
+    detail: undefined,
+    fullText: '추가: "hello"',
+  });
+  expect(localizeSuggestionSummary("Format: Heading 2 (was Paragraph)", "block_attr")).toEqual({
+    label: "서식:",
+    detail: "제목 2 (기존: 문단)",
+    fullText: "서식: 제목 2 (기존: 문단)",
+  });
+  expect(localizeSuggestionSummary("Format: bold off → on, Link no link → https://a.test", "format")).toEqual({
+    label: "서식:",
+    detail: "굵게 해제 → 적용, 링크 링크 없음 → https://a.test",
+    fullText: "서식: 굵게 해제 → 적용, 링크 링크 없음 → https://a.test",
+  });
+  expect(localizeSuggestionSummary("Insert 3 blocks", "multi_block").label).toBe("블록 3개 삽입");
+  expect(
+    localizeSuggestionConflict(
+      "This block contains another suggestion. Review it before changing the block.",
+    ),
+  ).toContain("다른 제안");
+
+  expect(
+    localizeMarkdownWarnings(["Raw HTML is saved as escaped text."]),
+  ).toEqual(["원시 HTML은 이스케이프된 일반 텍스트로 저장됩니다."]);
+
+  expect(localizeBlockEditError("invalid input: The block is no longer available.")).toBe(
+    "해당 블록을 더 이상 찾을 수 없습니다.",
+  );
+  expect(localizeBlockType("bulletList")).toBe("글머리 기호 목록");
+
+  const localized = localizeBuiltinTemplate({
+    id: "builtin:rfc",
+    builtin: true,
+    name: "RFC / Technical spec",
+    description: "Structured technical proposal",
+  });
+  expect(localized.name).toBe("RFC / 기술 명세서");
+});

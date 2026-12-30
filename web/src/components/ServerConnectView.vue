@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ArrowRight, Moon, Sun } from "lucide-vue-next";
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { checkNativeServer, type HealthInfo } from "../api/client";
+import { locale, t } from "../i18n";
 import { getServerUrl, parseServerUrl, setServerUrl } from "../mobile/native";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
@@ -18,7 +19,10 @@ const connecting = ref(false);
 const error = ref("");
 const health = ref<HealthInfo | null>(null);
 
-document.title = "Connect to Paraph";
+document.title = t("connect.pageTitle");
+watch(locale, () => {
+  document.title = t("connect.pageTitle");
+});
 
 async function connect(): Promise<void> {
   if (connecting.value) return;
@@ -33,7 +37,7 @@ async function connect(): Promise<void> {
     const next = sanitizeSafeNextPath(route.query.next);
     await router.replace(next.startsWith("/connect") ? "/" : next);
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "Unable to connect to the Paraph server.";
+    error.value = failure instanceof Error ? failure.message : t("connect.unableToConnect");
   } finally {
     connecting.value = false;
   }
@@ -50,7 +54,7 @@ async function connect(): Promise<void> {
       <button
         type="button"
         class="btn btn-ghost btn-icon"
-        :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+        :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
         @click="session.toggleTheme()"
       >
         <Moon v-if="session.theme === 'light'" :size="16" />
@@ -60,12 +64,12 @@ async function connect(): Promise<void> {
     <main class="auth-stage native-connect">
       <section class="auth-card" aria-labelledby="connect-title">
         <div class="auth-card-head">
-          <h1 id="connect-title" class="auth-title">Connect to Paraph</h1>
-          <p>Enter the address of your Paraph server.</p>
+          <h1 id="connect-title" class="auth-title">{{ t("connect.heading") }}</h1>
+          <p>{{ t("connect.subtitle") }}</p>
         </div>
         <form class="auth-form" @submit.prevent="connect">
           <label class="auth-field">
-            <span class="auth-label">Server URL</span>
+            <span class="auth-label">{{ t("connect.serverUrl") }}</span>
             <input
               v-model="address"
               class="text-input auth-input"
@@ -80,11 +84,11 @@ async function connect(): Promise<void> {
             />
           </label>
           <p v-if="error" class="auth-error-alert" role="alert">{{ error }}</p>
-          <p v-if="health" role="status">Connected to Paraph {{ health.version }}</p>
+          <p v-if="health" role="status">{{ t("connect.connectedTo", { version: health.version }) }}</p>
           <button class="btn btn-primary auth-btn-full" type="submit" :disabled="connecting">
-            {{ connecting ? "Connecting..." : "Connect" }} <ArrowRight :size="16" />
+            {{ connecting ? t("connect.connecting") : t("connect.connect") }} <ArrowRight :size="16" />
           </button>
-          <RouterLink v-if="currentServer" to="/" class="btn btn-ghost auth-btn-full">Cancel</RouterLink>
+          <RouterLink v-if="currentServer" to="/" class="btn btn-ghost auth-btn-full">{{ t("common.cancel") }}</RouterLink>
         </form>
       </section>
     </main>

@@ -13,14 +13,17 @@ import {
   type WebhookFormat,
   type WebhookItem,
 } from "../api/client";
-import { notificationLabels } from "../utils/notification-labels";
+import { formatLocalizedDate, t } from "../i18n";
+import { notificationLabel } from "../utils/notification-labels";
 import ApiTokenCopyButton from "./ApiTokenCopyButton.vue";
 
-const formatLabels: Record<WebhookFormat, string> = {
-  generic: "Generic JSON",
-  slack: "Slack",
-  discord: "Discord",
-};
+function formatLabel(value: WebhookFormat): string {
+  switch (value) {
+    case "generic": return t("admin.genericJson");
+    case "slack": return "Slack";
+    case "discord": return "Discord";
+  }
+}
 
 const name = ref("");
 const url = ref("");
@@ -51,7 +54,6 @@ const loadError = ref("");
 const busyId = ref("");
 const deleteId = ref("");
 const feedback = ref(new Map<string, { ok: boolean; message: string }>());
-const deliveryDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 let mounted = true;
 
 function errorMessage(error: unknown, fallback: string) {
@@ -66,7 +68,7 @@ async function load() {
     hooks.value = result.items;
     smtpEnabled.value = result.smtpEnabled;
   } catch (err) {
-    loadError.value = errorMessage(err, "Could not load webhooks.");
+    loadError.value = errorMessage(err, t("admin.errLoadWebhooks"));
   } finally {
     loading.value = false;
   }
@@ -85,9 +87,9 @@ function validUrl(value: string) {
 async function createWebhook() {
   const trimmedName = name.value.trim();
   const trimmedUrl = url.value.trim();
-  nameError.value = trimmedName ? "" : "Enter a name.";
-  urlError.value = validUrl(trimmedUrl) ? "" : "Enter an HTTP or HTTPS URL without credentials or a fragment.";
-  eventsError.value = events.value.length ? "" : "Select at least one event.";
+  nameError.value = trimmedName ? "" : t("admin.errWebhookName");
+  urlError.value = validUrl(trimmedUrl) ? "" : t("admin.errWebhookUrl");
+  eventsError.value = events.value.length ? "" : t("admin.errWebhookEvents");
   createError.value = "";
   if (nameError.value || urlError.value || eventsError.value || creating.value) return;
 
@@ -104,7 +106,7 @@ async function createWebhook() {
     format.value = "generic";
     events.value = [];
   } catch (err) {
-    createError.value = errorMessage(err, "Could not create the webhook.");
+    createError.value = errorMessage(err, t("admin.errCreateWebhook"));
   } finally {
     creating.value = false;
   }
@@ -131,22 +133,21 @@ async function manage(hook: WebhookItem, action: "test" | "toggle" | "delete") {
       const detail = result.error ? `. ${result.error}` : "";
       feedback.value.set(hook.id, {
         ok: result.ok,
-        message: `${result.ok ? "Test passed" : "Test failed"}${status}${detail}`,
+        message: `${result.ok ? t("admin.testPassed") : t("admin.testFailed")}${status}${detail}`,
       });
     } else {
       const { webhook } = await updateAdminWebhook(hook.id, { enabled: !hook.enabled });
       hooks.value = hooks.value.map((item) => item.id === hook.id ? webhook : item);
     }
   } catch (err) {
-    feedback.value.set(hook.id, { ok: false, message: errorMessage(err, "Webhook action failed.") });
+    feedback.value.set(hook.id, { ok: false, message: errorMessage(err, t("admin.errWebhookAction")) });
   } finally {
     busyId.value = "";
   }
 }
 
 function formatDeliveryDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : deliveryDate.format(date);
+  return formatLocalizedDate(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
 onMounted(load);
@@ -161,47 +162,47 @@ onBeforeUnmount(() => {
     <section class="admin-card webhook-smtp" aria-labelledby="webhook-smtp-title">
       <div class="webhook-heading">
         <Mail :size="17" aria-hidden="true" />
-        <h2 id="webhook-smtp-title">Email (SMTP)</h2>
+        <h2 id="webhook-smtp-title">{{ t("admin.emailSmtp") }}</h2>
         <span v-if="smtpEnabled !== undefined" class="badge" :class="{ 'badge-ok': smtpEnabled }">
-          {{ smtpEnabled ? "Enabled" : "Disabled" }}
+          {{ smtpEnabled ? t("common.enabled") : t("common.disabled") }}
         </span>
-        <span v-else class="admin-muted">{{ loading ? "Checking…" : "Unavailable" }}</span>
+        <span v-else class="admin-muted">{{ loading ? t("admin.checking") : t("admin.unavailable") }}</span>
       </div>
-      <p class="admin-muted">Configure delivery via <code>[smtp]</code> or <code>PARAPH__SMTP__*</code>.</p>
+      <p class="admin-muted">{{ t("admin.smtpConfigPrefix") }}<code>[smtp]</code>{{ t("admin.smtpConfigMiddle") }}<code>PARAPH__SMTP__*</code>{{ t("admin.smtpConfigSuffix") }}</p>
     </section>
 
     <section class="admin-card" aria-labelledby="create-webhook-title">
       <div class="webhook-heading">
         <Webhook :size="17" aria-hidden="true" />
-        <h2 id="create-webhook-title">Create webhook</h2>
+        <h2 id="create-webhook-title">{{ t("admin.createWebhook") }}</h2>
       </div>
       <form class="admin-form" novalidate @submit.prevent="createWebhook">
         <fieldset class="webhook-fields" :disabled="creating">
           <label class="admin-field">
-            Name
+            {{ t("exportImport.name") }}
             <input v-model="name" type="text" class="text-input" maxlength="200" required :aria-invalid="!!nameError"
               :aria-describedby="nameError ? 'webhook-name-error' : undefined" @input="nameError = ''" />
             <span v-if="nameError" id="webhook-name-error" class="webhook-field-error">{{ nameError }}</span>
           </label>
           <label class="admin-field">
-            URL
+            {{ t("admin.url") }}
             <input v-model="url" type="url" class="text-input" required :aria-invalid="!!urlError"
               :aria-describedby="urlError ? 'webhook-url-error' : undefined" @input="urlError = ''" />
             <span v-if="urlError" id="webhook-url-error" class="webhook-field-error">{{ urlError }}</span>
           </label>
           <label class="admin-field">
-            Format
+            {{ t("admin.format") }}
             <select v-model="format" class="role-select">
-              <option v-for="value in webhookFormats" :key="value" :value="value">{{ formatLabels[value] }}</option>
+              <option v-for="value in webhookFormats" :key="value" :value="value">{{ formatLabel(value) }}</option>
             </select>
           </label>
         </fieldset>
         <fieldset class="webhook-events" :disabled="creating" :aria-describedby="eventsError ? 'webhook-events-error' : undefined">
-          <legend>Events</legend>
+          <legend>{{ t("admin.events") }}</legend>
           <div class="webhook-event-options">
             <label v-for="kind in notificationKinds" :key="kind">
               <input v-model="events" type="checkbox" :value="kind" @change="eventsError = ''" />
-              {{ notificationLabels[kind] }}
+              {{ notificationLabel(kind) }}
             </label>
           </div>
           <p v-if="eventsError" id="webhook-events-error" class="webhook-field-error">{{ eventsError }}</p>
@@ -209,7 +210,7 @@ onBeforeUnmount(() => {
         <p v-if="createError" class="admin-danger" role="alert">{{ createError }}</p>
         <div class="admin-actions">
           <button ref="createButton" type="submit" class="btn btn-primary" :disabled="creating || loading || !!loadError">
-            {{ creating ? "Creating…" : "Create webhook" }}
+            {{ creating ? t("share.creating") : t("admin.createWebhook") }}
           </button>
         </div>
       </form>
@@ -218,48 +219,47 @@ onBeforeUnmount(() => {
     <section v-if="secret" ref="secretBanner" class="admin-card webhook-secret" tabindex="-1"
       role="status" aria-live="polite" aria-labelledby="webhook-secret-title">
       <div class="webhook-heading">
-        <h2 id="webhook-secret-title">Signing secret</h2>
-        <button type="button" class="btn btn-ghost btn-icon" aria-label="Dismiss signing secret" @click="dismissSecret">
+        <h2 id="webhook-secret-title">{{ t("admin.signingSecret") }}</h2>
+        <button type="button" class="btn btn-ghost btn-icon" :aria-label="t('admin.dismissSecretAria')" @click="dismissSecret">
           <X :size="16" aria-hidden="true" />
         </button>
       </div>
-      <p>Copy this secret now. It’s shown once.</p>
+      <p>{{ t("admin.secretOnceHint") }}</p>
       <div class="admin-actions">
         <code>{{ secret.value }}</code>
-        <ApiTokenCopyButton :value="secret.value" label="signing secret" />
+        <ApiTokenCopyButton :value="secret.value" :label="t('admin.signingSecretLabel')" />
       </div>
       <p class="admin-muted">
-        Verify with <code>X-Paraph-Timestamp</code> and
-        <code>X-Paraph-Signature-256: sha256=HMAC_SHA256(secret, "{timestamp}.{body}")</code>.
+        {{ t("admin.secretVerifyPrefix") }}<code>X-Paraph-Timestamp</code>{{ t("admin.secretVerifyMiddle") }}<code>X-Paraph-Signature-256: sha256=HMAC_SHA256(secret, "{timestamp}.{body}")</code>{{ t("admin.secretVerifySuffix") }}
       </p>
     </section>
 
     <section class="admin-card" aria-labelledby="webhook-list-title">
-      <h2 id="webhook-list-title">Webhooks</h2>
-      <p v-if="loading" class="admin-muted" role="status">Loading webhooks…</p>
+      <h2 id="webhook-list-title">{{ t("admin.webhooksHeading") }}</h2>
+      <p v-if="loading" class="admin-muted" role="status">{{ t("admin.loadingWebhooks") }}</p>
       <div v-else-if="loadError" class="admin-actions" role="alert">
         <p class="admin-danger">{{ loadError }}</p>
-        <button type="button" class="btn btn-sm" @click="load">Retry</button>
+        <button type="button" class="btn btn-sm" @click="load">{{ t("common.retry") }}</button>
       </div>
-      <p v-else-if="!hooks.length" class="admin-muted">No webhooks configured.</p>
+      <p v-else-if="!hooks.length" class="admin-muted">{{ t("admin.noWebhooks") }}</p>
       <ul v-else class="webhook-list">
         <li v-for="hook in hooks" :key="hook.id" class="webhook-row">
           <div class="webhook-details">
             <div class="webhook-heading">
               <h3>{{ hook.name }}</h3>
-              <span class="badge" :class="{ 'badge-ok': hook.enabled }">{{ hook.enabled ? "Enabled" : "Disabled" }}</span>
-              <span class="badge">{{ formatLabels[hook.format] }}</span>
+              <span class="badge" :class="{ 'badge-ok': hook.enabled }">{{ hook.enabled ? t("common.enabled") : t("common.disabled") }}</span>
+              <span class="badge">{{ formatLabel(hook.format) }}</span>
             </div>
             <p class="admin-muted webhook-url">{{ hook.url }}</p>
-            <div class="admin-chips" aria-label="Subscribed events">
-              <span v-for="kind in hook.events" :key="kind" class="badge">{{ notificationLabels[kind] }}</span>
+            <div class="admin-chips" :aria-label="t('admin.subscribedEventsAria')">
+              <span v-for="kind in hook.events" :key="kind" class="badge">{{ notificationLabel(kind) }}</span>
             </div>
             <p class="webhook-delivery">
-              <strong>Last delivery</strong>
+              <strong>{{ t("admin.lastDelivery") }}</strong>
               <span v-if="hook.lastStatusCode !== null">HTTP {{ hook.lastStatusCode }}</span>
               <time v-if="hook.lastDeliveredAt" :datetime="hook.lastDeliveredAt">{{ formatDeliveryDate(hook.lastDeliveredAt) }}</time>
               <span v-if="hook.lastError" class="admin-danger">{{ hook.lastError }}</span>
-              <span v-if="hook.lastDeliveredAt === null && hook.lastStatusCode === null && hook.lastError === null">None yet</span>
+              <span v-if="hook.lastDeliveredAt === null && hook.lastStatusCode === null && hook.lastError === null">{{ t("admin.noneYet") }}</span>
             </p>
             <p v-if="feedback.has(hook.id)" role="status" :class="feedback.get(hook.id)?.ok ? 'admin-feedback' : 'admin-danger'">
               {{ feedback.get(hook.id)?.message }}
@@ -267,15 +267,15 @@ onBeforeUnmount(() => {
           </div>
           <div class="admin-actions webhook-actions">
             <template v-if="deleteId === hook.id">
-              <button type="button" class="btn btn-sm admin-danger" :disabled="!!busyId" @click="manage(hook, 'delete')">Confirm delete</button>
-              <button type="button" class="btn btn-ghost btn-sm" :disabled="!!busyId" @click="deleteId = ''">Cancel</button>
+              <button type="button" class="btn btn-sm admin-danger" :disabled="!!busyId" @click="manage(hook, 'delete')">{{ t("common.confirmDelete") }}</button>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="!!busyId" @click="deleteId = ''">{{ t("common.cancel") }}</button>
             </template>
             <template v-else>
-              <button type="button" class="btn btn-sm" :disabled="!!busyId" @click="manage(hook, 'test')">Test</button>
+              <button type="button" class="btn btn-sm" :disabled="!!busyId" @click="manage(hook, 'test')">{{ t("admin.test") }}</button>
               <button type="button" class="btn btn-sm" :disabled="!!busyId" @click="manage(hook, 'toggle')">
-                {{ hook.enabled ? "Disable" : "Enable" }}
+                {{ hook.enabled ? t("admin.disable") : t("admin.enable") }}
               </button>
-              <button type="button" class="btn btn-ghost btn-sm admin-danger" :disabled="!!busyId" @click="deleteId = hook.id">Delete</button>
+              <button type="button" class="btn btn-ghost btn-sm admin-danger" :disabled="!!busyId" @click="deleteId = hook.id">{{ t("common.delete") }}</button>
             </template>
           </div>
         </li>

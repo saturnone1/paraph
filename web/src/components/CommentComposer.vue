@@ -3,11 +3,13 @@ import { initialsFor, slotClass } from "../utils/presentation";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { addDocMember, addDocTeam, searchMentionTargets, type MentionTarget, type MentionTeamTarget } from "../api/client";
 import { commentMentions, type MentionToken } from "../editor/comment-markdown";
+import { memberCountLabel, t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
 
 const props = defineProps<{
   label: string;
   action: string;
+  isReply?: boolean;
   initial?: string;
   autofocus?: boolean;
   submit: (body: string) => Promise<void>;
@@ -82,7 +84,7 @@ function onInput() {
 
 function select(target: Target) {
   if (!fragment) return;
-  const name = targetName(target).replace(/[\[\]\r\n]/g, " ").trim() || (target.kind === "team" ? "Team" : "User");
+  const name = targetName(target).replace(/[\[\]\r\n]/g, " ").trim() || (target.kind === "team" ? t("common.team") : t("common.user"));
   const token = `@[${name}](${target.kind}:${targetId(target)}) `;
   if (target.kind === "team") selectedTeamSlugs.set(target.teamId, target.slug);
   const caret = fragment.start + token.length;
@@ -97,7 +99,7 @@ function select(target: Target) {
 }
 
 function report(err: unknown) {
-  error.value = err instanceof Error ? err.message : "Comment request failed";
+  error.value = err instanceof Error ? err.message : t("comments.requestFailed");
 }
 
 async function send(skipPrompt = false) {
@@ -183,7 +185,7 @@ onBeforeUnmount(closeTargets);
         ref="input"
         v-model="body"
         :aria-label="label"
-        :placeholder="action === 'Reply' ? 'Reply or @mention...' : label"
+        :placeholder="isReply ? t('comments.replyOrMention') : label"
         :disabled="busy"
         rows="2"
         data-testid="comment-input"
@@ -192,16 +194,16 @@ onBeforeUnmount(closeTargets);
         @blur="closeTargets"
       />
       <div class="composer-foot">
-        <span>Markdown<span v-if="canMention"> · @mention</span></span>
+        <span>{{ t("comments.markdownHint") }}<span v-if="canMention">{{ t("comments.mentionHint") }}</span></span>
         <div class="comment-actions">
-          <button v-if="initial !== undefined || autofocus" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="emit('cancel')">Cancel</button>
+          <button v-if="initial !== undefined || autofocus" type="button" class="btn btn-ghost btn-sm" :disabled="busy" @click="emit('cancel')">{{ t("common.cancel") }}</button>
           <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !body.trim() || pending.length > 0">{{ action }}</button>
         </div>
       </div>
     </div>
     <div v-if="targets.length" class="mention-popover" data-testid="mention-options">
-      <div class="mention-pop-head"><span>Mention</span><span aria-hidden="true">↑↓ · ↵</span></div>
-      <ul class="comment-mention-menu" aria-label="Mention suggestions">
+      <div class="mention-pop-head"><span>{{ t("comments.mention") }}</span><span aria-hidden="true">↑↓ · ↵</span></div>
+      <ul class="comment-mention-menu" :aria-label="t('comments.mentionSuggestionsAria')">
         <li v-for="(target, index) in targets" :key="`${target.kind}:${targetId(target)}`">
           <button
             type="button"
@@ -217,26 +219,26 @@ onBeforeUnmount(closeTargets);
               <span v-else :class="['avatar', 'avatar-sm', slotClass(target.colorIndex)]" aria-hidden="true">{{ initialsFor(target.displayName) }}</span>
               <span>
                 <span class="member-name">{{ targetName(target) }}</span>
-                <small v-if="target.kind === 'team'" class="member-email">{{ target.slug }} · {{ target.memberCount }} {{ target.memberCount === 1 ? 'member' : 'members' }}</small>
+                <small v-if="target.kind === 'team'" class="member-email">{{ target.slug }} · {{ memberCountLabel(target.memberCount) }}</small>
               </span>
             </span>
-            <span class="badge" :class="{ 'badge-warn': !hasAccess(target) }">{{ hasAccess(target) ? "Has access" : "No access" }}</span>
+            <span class="badge" :class="{ 'badge-warn': !hasAccess(target) }">{{ hasAccess(target) ? t("comments.hasAccess") : t("comments.noAccess") }}</span>
           </button>
         </li>
       </ul>
     </div>
     <div v-if="pending.length" class="comment-acl-prompt" data-testid="mention-acl-prompt">
       <div v-for="mention in pending" :key="`${mention.kind}:${mention.id}`">
-        <span>@{{ mention.name }} cannot view this doc</span>
+        <span>{{ t("comments.cannotViewDoc", { name: mention.name }) }}</span>
         <button
           v-if="canGrant && mention.canGrant"
           type="button"
           class="btn"
           :disabled="busy"
           @click="grant(mention)"
-        >Grant Comment access</button>
+        >{{ t("comments.grantCommentAccess") }}</button>
       </div>
-      <button type="button" class="btn" :disabled="busy" @click="send(true)">Send anyway</button>
+      <button type="button" class="btn" :disabled="busy" @click="send(true)">{{ t("comments.sendAnyway") }}</button>
     </div>
     <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
   </form>

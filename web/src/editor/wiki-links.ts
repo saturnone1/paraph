@@ -2,6 +2,7 @@ import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, type EditorState } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { listDocs, type DocRecord } from "../api/client";
+import { t } from "../i18n";
 
 const key = new PluginKey("paraphWikiLinks");
 type Candidate = Pick<DocRecord, "slug" | "title">;
@@ -123,7 +124,7 @@ export const WikiLinks = Extension.create<Options>({
               const broken = loaded && !known.has(slug);
               marks.push(Decoration.inline(pos + 1 + match.index, pos + 1 + match.index + match[0].length, {
                 nodeName: "a", href: "/d/" + slug, class: "wiki-link" + (broken ? " broken" : ""),
-                title: broken ? "Document unavailable" : slug,
+                title: broken ? t("wiki.docUnavailable") : slug,
               }));
             }
             return false;

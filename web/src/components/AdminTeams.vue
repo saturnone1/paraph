@@ -14,6 +14,7 @@ import {
   type TeamMemberRecord,
   type TeamSummary,
 } from "../api/client";
+import { memberCountLabel, t } from "../i18n";
 import { useTeamsStore } from "../stores/teams";
 import { slotClass } from "../utils/presentation";
 
@@ -41,7 +42,7 @@ const matches = computed(() => userMatches.value.filter((user) =>
 let detailRequest = 0;
 
 function report(err: unknown) {
-  error.value = err instanceof Error ? err.message : "Could not update teams.";
+  error.value = err instanceof Error ? err.message : t("admin.errUpdateTeams");
 }
 
 async function refreshTeams() {
@@ -103,16 +104,16 @@ function saveTeam() {
     else await createAdminTeam({ ...input, slug: slug.trim() || undefined });
     resetForm();
     if (id && selection.value === id) await loadMembers(id);
-  }, id ? "Team updated." : "Team created.");
+  }, id ? t("admin.teamUpdated") : t("admin.teamCreated"));
 }
 
 function deleteTeam(team: TeamSummary) {
-  if (!window.confirm(`Delete ${team.name} and remove its memberships and document grants?`)) return;
+  if (!window.confirm(t("admin.confirmDeleteTeam", { name: team.name }))) return;
   return save(async () => {
     await deleteAdminTeam(team.id);
     if (editId.value === team.id) resetForm();
     if (selection.value === team.id) closeMembers();
-  }, "Team deleted.");
+  }, t("admin.teamDeleted"));
 }
 
 async function loadMembers(id: string) {
@@ -124,7 +125,7 @@ async function loadMembers(id: string) {
     if (request === detailRequest) detail.value = result;
   } catch (err) {
     if (request === detailRequest) {
-      memberError.value = err instanceof Error ? err.message : "Could not load team members.";
+      memberError.value = err instanceof Error ? err.message : t("admin.errLoadMembers");
     }
   } finally {
     if (request === detailRequest) memberLoading.value = false;
@@ -156,7 +157,7 @@ watch([selection, query], ([id, term], _, onCleanup) => {
       const result = await listAdminUsers({ q: term, limit: 20 });
       if (current) userMatches.value = result.items;
     } catch (err) {
-      if (current) memberError.value = err instanceof Error ? err.message : "Could not find users.";
+      if (current) memberError.value = err instanceof Error ? err.message : t("admin.errFindUsers");
     }
   }, 180);
   onCleanup(() => {
@@ -174,7 +175,7 @@ function addMember() {
     selectedUserId.value = "";
     query.value = "";
     await loadMembers(id);
-  }, "Member added.");
+  }, t("admin.memberAdded"));
 }
 
 function removeMember(member: TeamMemberRecord) {
@@ -183,56 +184,56 @@ function removeMember(member: TeamMemberRecord) {
   return save(async () => {
     await removeAdminTeamMember(id, member.userId);
     await loadMembers(id);
-  }, "Member removed.");
+  }, t("admin.memberRemoved"));
 }
 </script>
 
 <template>
   <div class="admin-team-layout">
     <section class="admin-card">
-      <h2>{{ editId ? "Edit team" : "Create team" }}</h2>
+      <h2>{{ editId ? t("admin.editTeam") : t("admin.createTeam") }}</h2>
       <form class="admin-form" @submit.prevent="saveTeam">
-        <label class="admin-field">Name<input ref="teamNameInput" v-model="draft.name" class="text-input" type="text" required /></label>
-        <label v-if="!editId" class="admin-field">Slug <span class="admin-muted">(optional)</span>
+        <label class="admin-field">{{ t("exportImport.name") }}<input ref="teamNameInput" v-model="draft.name" class="text-input" type="text" required /></label>
+        <label v-if="!editId" class="admin-field">{{ t("admin.slug") }} <span class="admin-muted">{{ t("common.optionalParen") }}</span>
           <input v-model="draft.slug" class="text-input" type="text" />
         </label>
-        <label class="admin-field">Description<textarea v-model="draft.description" class="text-input" rows="2" /></label>
-        <label class="admin-field">OIDC group <span class="admin-muted">(optional)</span>
+        <label class="admin-field">{{ t("exportImport.description") }}<textarea v-model="draft.description" class="text-input" rows="2" /></label>
+        <label class="admin-field">{{ t("admin.oidcGroup") }} <span class="admin-muted">{{ t("common.optionalParen") }}</span>
           <input v-model="draft.oidcGroupName" class="text-input" type="text" />
         </label>
         <fieldset class="admin-colors">
-          <legend>Color</legend>
+          <legend>{{ t("admin.color") }}</legend>
           <label v-for="color in colors" :key="color" class="admin-color">
-            <input v-model="draft.colorIndex" type="radio" name="team-color" :value="color" :aria-label="`Color ${color + 1}`" />
+            <input v-model="draft.colorIndex" type="radio" name="team-color" :value="color" :aria-label="t('admin.colorAria', { index: color + 1 })" />
             <span :class="['team-dot', slotClass(color)]" aria-hidden="true" />
           </label>
         </fieldset>
         <div class="admin-actions">
-          <button class="btn btn-primary" type="submit" :disabled="busy || !draft.name.trim()">{{ editId ? "Save team" : "Create team" }}</button>
-          <button v-if="editId" class="btn" type="button" :disabled="busy" @click="resetForm">Cancel</button>
+          <button class="btn btn-primary" type="submit" :disabled="busy || !draft.name.trim()">{{ editId ? t("admin.saveTeam") : t("admin.createTeam") }}</button>
+          <button v-if="editId" class="btn" type="button" :disabled="busy" @click="resetForm">{{ t("common.cancel") }}</button>
         </div>
       </form>
     </section>
 
     <section class="admin-card">
-      <h2>Teams</h2>
+      <h2>{{ t("common.teams") }}</h2>
       <p v-if="error" class="docs-error-banner" role="alert">{{ error }}</p>
       <p v-if="feedback" class="admin-feedback" role="status">{{ feedback }}</p>
-      <p v-if="loading" class="admin-muted" role="status">Loading teams...</p>
-      <p v-else-if="!teams.length && !error" class="admin-muted">No teams yet.</p>
+      <p v-if="loading" class="admin-muted" role="status">{{ t("admin.loadingTeams") }}</p>
+      <p v-else-if="!teams.length && !error" class="admin-muted">{{ t("admin.noTeamsYet") }}</p>
       <ul v-if="teams.length" class="admin-team-list">
         <li v-for="team in teams" :key="team.id" class="admin-team-row">
           <div>
             <strong class="team-chip"><span :class="['team-dot', slotClass(team.colorIndex)]" aria-hidden="true" />{{ team.name }}</strong>
-            <div class="admin-muted tabular">{{ team.slug }} · {{ team.memberCount }} {{ team.memberCount === 1 ? "member" : "members" }}</div>
+            <div class="admin-muted tabular">{{ team.slug }} · {{ memberCountLabel(team.memberCount) }}</div>
             <p v-if="team.description">{{ team.description }}</p>
-            <span v-if="team.oidcGroupName" class="badge" :title="`OIDC group ${team.oidcGroupName}`">{{ team.oidcGroupName }}</span>
+            <span v-if="team.oidcGroupName" class="badge" :title="t('admin.oidcGroupTitle', { name: team.oidcGroupName })">{{ team.oidcGroupName }}</span>
           </div>
           <div class="admin-actions">
             <button class="btn btn-sm" type="button" :disabled="busy" :aria-expanded="selection === team.id"
-              @click="selectMembers(team.id)">Members</button>
-            <button class="btn btn-sm" type="button" :disabled="busy" @click="edit(team)">Edit</button>
-            <button class="btn btn-sm admin-danger" type="button" :disabled="busy" @click="deleteTeam(team)">Delete</button>
+              @click="selectMembers(team.id)">{{ t("admin.members") }}</button>
+            <button class="btn btn-sm" type="button" :disabled="busy" @click="edit(team)">{{ t("common.edit") }}</button>
+            <button class="btn btn-sm admin-danger" type="button" :disabled="busy" @click="deleteTeam(team)">{{ t("common.delete") }}</button>
           </div>
         </li>
       </ul>
@@ -240,31 +241,31 @@ function removeMember(member: TeamMemberRecord) {
 
     <section v-if="selection" class="admin-card admin-members" aria-labelledby="team-members-title">
       <div class="admin-member-header">
-        <h2 id="team-members-title" ref="memberHeading" tabindex="-1">{{ detail ? `${detail.name} members` : "Team members" }}</h2>
-        <button type="button" class="btn btn-sm" :disabled="busy" @click="closeMembers">Close</button>
+        <h2 id="team-members-title" ref="memberHeading" tabindex="-1">{{ detail ? t("admin.teamMembersNamed", { name: detail.name }) : t("admin.teamMembersTitle") }}</h2>
+        <button type="button" class="btn btn-sm" :disabled="busy" @click="closeMembers">{{ t("common.close") }}</button>
       </div>
       <p v-if="memberError" class="docs-error-banner" role="alert">{{ memberError }}</p>
-      <p v-if="memberLoading" class="admin-muted" role="status">Loading members...</p>
+      <p v-if="memberLoading" class="admin-muted" role="status">{{ t("admin.loadingMembers") }}</p>
       <template v-if="detail">
         <form class="admin-filter-bar" @submit.prevent="addMember">
-          <label class="admin-field">Find a user<input v-model="query" class="text-input" type="search" placeholder="Name or email" :disabled="busy" /></label>
-          <label class="admin-field">User to add
+          <label class="admin-field">{{ t("admin.findUser") }}<input v-model="query" class="text-input" type="search" :placeholder="t('admin.nameOrEmail')" :disabled="busy" /></label>
+          <label class="admin-field">{{ t("admin.userToAdd") }}
             <select v-model="selectedUserId" class="role-select" :disabled="busy || !matches.length">
-              <option value="" disabled>Select a user</option>
+              <option value="" disabled>{{ t("admin.selectUser") }}</option>
               <option v-for="user in matches" :key="user.id" :value="user.id">{{ user.displayName }} ({{ user.email }})</option>
             </select>
           </label>
-          <button type="submit" class="btn btn-primary" :disabled="busy || memberLoading || !selectedUserId">Add member</button>
+          <button type="submit" class="btn btn-primary" :disabled="busy || memberLoading || !selectedUserId">{{ t("admin.addMember") }}</button>
         </form>
-        <p v-if="!detail.members.length && !memberLoading" class="admin-muted">No members yet.</p>
+        <p v-if="!detail.members.length && !memberLoading" class="admin-muted">{{ t("admin.noMembersYet") }}</p>
         <ul class="admin-team-list">
           <li v-for="member in detail.members" :key="member.userId" class="admin-team-row">
             <div><strong>{{ member.displayName }}</strong><div class="member-email">{{ member.email }}</div></div>
             <div class="admin-actions">
-              <span class="badge">{{ member.source === "oidc" ? "OIDC" : "Manual" }}</span>
+              <span class="badge">{{ member.source === "oidc" ? "OIDC" : t("admin.manual") }}</span>
               <button v-if="member.source === 'manual'" type="button" class="btn btn-sm admin-danger"
-                :aria-label="`Remove ${member.displayName}`" :disabled="busy || memberLoading"
-                @click="removeMember(member)">Remove</button>
+                :aria-label="t('share.removeMemberAria', { name: member.displayName })" :disabled="busy || memberLoading"
+                @click="removeMember(member)">{{ t("common.remove") }}</button>
             </div>
           </li>
         </ul>

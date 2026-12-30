@@ -6,6 +6,7 @@ import { chunkLoadFailure, defineLazyTool } from "./utils/chunk-load";
 import { useAuthStore } from "./stores/auth";
 
 import { fetchAuthMe } from "./api/client";
+import { t } from "./i18n";
 
 const auth = useAuthStore();
 const minutes = ref(0);
@@ -60,11 +61,11 @@ const templatePickerOpen = computed({
   },
 });
 const TemplatePickerDialog = defineLazyTool(() => import("./components/TemplatePickerDialog.vue"), {
-  name: "the template picker",
+  name: () => t("app.toolTemplatePicker"),
   open: templatePickerOpen,
 });
 const CommandPalette = defineLazyTool(() => import("./components/CommandPalette.vue"), {
-  name: "the command palette",
+  name: () => t("app.toolCommandPalette"),
   open: toRef(palette, "open"),
   onFailure: (wasOpen) => {
     paletteRequested.value = false;
@@ -90,8 +91,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
 
 <template>
   <aside v-if="auth.demo" class="demo-banner">
-    <strong v-if="demoFull" role="status">Storage full. Editing resumes after reset. </strong>
-    Public demo · {{ auth.demo.interval === 3600 ? "Hourly reset" : "Next reset" }} in {{ minutes }} min ·
+    <strong v-if="demoFull" role="status">{{ t("app.demoStorageFull") }}</strong>
+    {{ t("app.demoBanner", {
+      reset: auth.demo.interval === 3600 ? t("app.demoHourlyReset") : t("app.demoNextReset"),
+      minutes,
+    }) }}
     <a href="https://paraph.page">Paraph</a>
   </aside>
   <RouterView />
@@ -103,8 +107,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
   />
   <div v-if="chunkLoadFailure" class="suggestion-toast" role="alert" data-testid="chunk-load-failure">
     {{ chunkLoadFailure.message }}
-    <a :href="chunkLoadFailure.href" target="_blank" rel="noopener" class="btn btn-sm">Open in new tab</a>
-    <button type="button" class="btn btn-sm" @click="chunkLoadFailure = null">Dismiss</button>
+    <a :href="chunkLoadFailure.href" target="_blank" rel="noopener" class="btn btn-sm">{{ t("app.openInNewTab") }}</a>
+    <button type="button" class="btn btn-sm" @click="chunkLoadFailure = null">{{ t("common.dismiss") }}</button>
   </div>
 </template>
 

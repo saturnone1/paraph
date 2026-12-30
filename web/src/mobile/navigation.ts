@@ -1,5 +1,6 @@
 import type { Router } from "vue-router";
 import { ApiClientError, completeNativeOidc, startNativeOidc } from "../api/client";
+import { t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { sanitizeSafeNextPath } from "../utils/redirect";
 import { closeOidcBrowser, getServerUrl, openOidcBrowser } from "./native";
@@ -8,10 +9,10 @@ let pending: { flowId: string; state: string; server: string; next: string } | n
 
 export async function signInWithNativeOidc(router: Router, next: string): Promise<void> {
   const server = getServerUrl();
-  if (!server) throw new Error("Connect to a Paraph server first.");
+  if (!server) throw new Error(t("connect.connectFirst"));
   const flow = await startNativeOidc();
   const state = new URL(flow.authorizeUrl).searchParams.get("state");
-  if (!state) throw new Error("The server returned an invalid sign-in request.");
+  if (!state) throw new Error(t("connect.invalidSignInRequest"));
   pending = { flowId: flow.flowId, state, server, next: sanitizeSafeNextPath(next) };
   try {
     const callback = await openOidcBrowser(flow.authorizeUrl);
@@ -32,7 +33,7 @@ export async function openNativeLink(router: Router, raw: string): Promise<void>
     try {
       await closeOidcBrowser();
       const code = url.searchParams.get("code");
-      if (!code) throw new Error("Your identity provider rejected the sign-in request.");
+      if (!code) throw new Error(t("auth.err.oidc_provider_error"));
       const user = await completeNativeOidc(flow.flowId, code, flow.state);
       const auth = useAuthStore();
       auth.setAuthenticatedUser(user);

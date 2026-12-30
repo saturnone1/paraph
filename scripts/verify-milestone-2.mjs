@@ -525,6 +525,9 @@ async function launchChromiumBrowser(label, userDataDir) {
 
   const cdp = new CdpPageSession(pageWsUrl, label);
   await cdp.connect();
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: 'try { localStorage.setItem("paraph:locale", "en"); } catch {}',
+  });
   return { proc, cdp };
 }
 

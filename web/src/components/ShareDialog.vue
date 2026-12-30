@@ -47,6 +47,7 @@ import {
   updateDocMemberRole,
   type UserRecord,
 } from "../api/client";
+import { formatLocalizedDate, roleLabel, t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import ShareTeamsSection from "./ShareTeamsSection.vue";
 
@@ -135,42 +136,27 @@ function formatError(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
   }
-  return "Request failed";
+  return t("share.requestFailed");
 }
 
 function formatRoleLabel(role: DocRole): string {
-  switch (role) {
-    case "owner":
-      return "Owner";
-    case "edit":
-      return "Edit";
-    case "suggest":
-      return "Suggest";
-    case "comment":
-      return "Comment";
-    case "view":
-      return "View";
-  }
+  return roleLabel(role);
 }
 
 function formatTimestamp(iso: string): string {
-  const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) {
-    return iso;
-  }
-  return new Intl.DateTimeFormat("en-US", {
+  return formatLocalizedDate(iso, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
-  }).format(new Date(parsed));
+  });
 }
 
 function formatExpiry(expiresAt: string | null): string {
   if (!expiresAt) {
-    return "Never expires";
+    return t("share.neverExpires");
   }
   const parsed = Date.parse(expiresAt);
   if (Number.isNaN(parsed)) {
@@ -178,18 +164,18 @@ function formatExpiry(expiresAt: string | null): string {
   }
   const diffMs = parsed - Date.now();
   if (diffMs <= 0) {
-    return "Expired";
+    return t("share.expired");
   }
   const diffMins = Math.ceil(diffMs / 60_000);
   if (diffMins < 60) {
-    return `Expires in ${diffMins}m`;
+    return t("share.expiresInMins", { count: diffMins });
   }
   const diffHours = Math.ceil(diffMins / 60);
   if (diffHours <= 48) {
-    return `Expires in ${diffHours}h`;
+    return t("share.expiresInHours", { count: diffHours });
   }
   const diffDays = Math.ceil(diffHours / 24);
-  return `Expires in ${diffDays}d`;
+  return t("share.expiresInDays", { count: diffDays });
 }
 
 function formatAuditActor(entry: AuditLogEntry): string {
@@ -200,12 +186,12 @@ function formatAuditActor(entry: AuditLogEntry): string {
     return entry.actorEmail;
   }
   if (entry.actorAnonId) {
-    return `Guest (${entry.actorAnonId.slice(0, 8)})`;
+    return t("share.guestWithId", { id: entry.actorAnonId.slice(0, 8) });
   }
   if (entry.actorLinkId) {
-    return "Share link";
+    return t("common.shareLink");
   }
-  return "System";
+  return t("common.system");
 }
 
 function formatAuditDetails(entry: AuditLogEntry): string {
@@ -529,7 +515,7 @@ async function handleCopyCreatedLink(): Promise<void> {
   }
   try {
     if (isNativeMobile()) {
-      await nativeShare({ title: "Share Paraph document", url: createdLink.value.url });
+      await nativeShare({ title: t("share.shareDocTitle"), url: createdLink.value.url });
       return;
     }
     await navigator.clipboard.writeText(createdLink.value.url);
@@ -548,7 +534,7 @@ async function handleCopyCreatedLink(): Promise<void> {
     }, 2000);
   } catch {
     if (isActiveForDoc(targetDocId, sessionSeq)) {
-      errorMessage.value = isNativeMobile() ? "Unable to share link" : "Unable to copy link to clipboard";
+      errorMessage.value = isNativeMobile() ? t("share.unableToShareLink") : t("share.unableToCopyLink");
     }
   }
 }
@@ -670,17 +656,17 @@ onBeforeUnmount(() => {
         <div class="dialog-head">
           <div class="dialog-head-copy">
             <DialogTitle class="dialog-title">
-              Share “{{ docTitle }}”
+              {{ t("share.title", { title: docTitle }) }}
             </DialogTitle>
             <DialogDescription class="sr-only">
-              Manage document members, share links, and audit log
+              {{ t("share.description") }}
             </DialogDescription>
           </div>
           <DialogClose as-child>
             <button
               type="button"
               class="row-action-btn"
-              aria-label="Close"
+              :aria-label="t('common.close')"
               data-testid="btn-close-share"
             >
               <X :size="15" />
@@ -693,13 +679,13 @@ onBeforeUnmount(() => {
           class="share-tabs-root"
           @update:model-value="handleTabChange"
         >
-          <TabsList v-if="canManage" class="share-tabs-list" aria-label="Sharing sections">
+          <TabsList v-if="canManage" class="share-tabs-list" :aria-label="t('share.sectionsAria')">
             <TabsTrigger
               value="people"
               class="share-tab-trigger"
               data-testid="share-tab-people"
             >
-              People &amp; links
+              {{ t("share.peopleAndLinks") }}
             </TabsTrigger>
             <TabsTrigger
               v-if="canManage"
@@ -707,7 +693,7 @@ onBeforeUnmount(() => {
               class="share-tab-trigger"
               data-testid="share-tab-audit"
             >
-              Audit log
+              {{ t("share.auditLog") }}
             </TabsTrigger>
           </TabsList>
 
@@ -721,7 +707,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="row-action-btn"
-              aria-label="Dismiss error"
+              :aria-label="t('common.dismissError')"
               @click="errorMessage = null"
             >
               <X :size="13" />
@@ -731,7 +717,7 @@ onBeforeUnmount(() => {
           <TabsContent value="people" class="share-tab-panel">
             <div v-if="canManage" class="dialog-section">
               <div class="sec-heading">
-                <span>Invite people</span>
+                <span>{{ t("share.invitePeople") }}</span>
               </div>
               <form class="invite-bar" @submit.prevent="handleAddMember">
                 <div class="invite-input-wrap">
@@ -739,8 +725,8 @@ onBeforeUnmount(() => {
                     v-model="inviteInput"
                     type="text"
                     class="text-input"
-                    placeholder="Name or email..."
-                    aria-label="Invite by name or email"
+                    :placeholder="t('share.invitePlaceholder')"
+                    :aria-label="t('share.inviteAria')"
                     autocomplete="off"
                     data-testid="share-invite-input"
                     @input="handleInviteInput"
@@ -776,13 +762,13 @@ onBeforeUnmount(() => {
                 <select
                   v-model="inviteRole"
                   class="role-select"
-                  aria-label="Role"
+                  :aria-label="t('share.roleAria')"
                   data-testid="share-invite-role"
                 >
-                  <option value="edit">Edit</option>
-                  <option value="suggest">Suggest</option>
-                  <option value="comment">Comment</option>
-                  <option value="view">View</option>
+                  <option value="edit">{{ formatRoleLabel("edit") }}</option>
+                  <option value="suggest">{{ formatRoleLabel("suggest") }}</option>
+                  <option value="comment">{{ formatRoleLabel("comment") }}</option>
+                  <option value="view">{{ formatRoleLabel("view") }}</option>
                 </select>
                 <button
                   type="submit"
@@ -790,17 +776,17 @@ onBeforeUnmount(() => {
                   :disabled="addingMember || inviteInput.trim().length === 0"
                   data-testid="btn-share-add-member"
                 >
-                  Add
+                  {{ t("common.add") }}
                 </button>
               </form>
             </div>
 
             <div class="dialog-section">
               <div class="sec-heading">
-                <span>People with access ({{ members.length }})</span>
+                <span>{{ t("share.peopleWithAccess", { count: members.length }) }}</span>
               </div>
               <div v-if="loadingMembers && members.length === 0" class="share-empty">
-                Loading...
+                {{ t("common.loading") }}
               </div>
               <div v-else class="member-list">
                 <div
@@ -824,7 +810,7 @@ onBeforeUnmount(() => {
                           v-if="auth.user?.id === member.userId"
                           class="member-self-tag"
                         >
-                          (you)
+                          {{ t("share.youTag") }}
                         </span>
                       </div>
                       <div class="member-email">{{ member.email }}</div>
@@ -832,28 +818,28 @@ onBeforeUnmount(() => {
                   </div>
 
                   <div class="member-controls">
-                    <span v-if="member.isOwner" class="badge">Owner</span>
+                    <span v-if="member.isOwner" class="badge">{{ formatRoleLabel("owner") }}</span>
                     <template v-else-if="canManage">
                       <select
                         :value="member.role"
                         class="role-select role-select-sm"
-                        :aria-label="`${member.displayName} role`"
+                        :aria-label="t('share.memberRoleAria', { name: member.displayName })"
                         :disabled="busyMemberUserId === member.userId"
                         data-testid="member-role-select"
                         :data-user-email="member.email"
                         :data-user-id="member.userId"
                         @change="(ev) => handleMemberRoleChange(member, ev)"
                       >
-                        <option value="edit">Edit</option>
-                        <option value="suggest">Suggest</option>
-                        <option value="comment">Comment</option>
-                        <option value="view">View</option>
+                        <option value="edit">{{ formatRoleLabel("edit") }}</option>
+                        <option value="suggest">{{ formatRoleLabel("suggest") }}</option>
+                        <option value="comment">{{ formatRoleLabel("comment") }}</option>
+                        <option value="view">{{ formatRoleLabel("view") }}</option>
                       </select>
                       <button
                         type="button"
                         class="row-action-btn row-action-danger"
-                        title="Remove member"
-                        :aria-label="`Remove ${member.displayName}`"
+                        :title="t('share.removeMember')"
+                        :aria-label="t('share.removeMemberAria', { name: member.displayName })"
                         :disabled="busyMemberUserId === member.userId"
                         data-testid="btn-remove-member"
                         :data-user-email="member.email"
@@ -875,7 +861,7 @@ onBeforeUnmount(() => {
 
             <div v-if="canManage" class="dialog-section">
               <div class="sec-heading">
-                <span>Share links ({{ activeShareLinks.length }})</span>
+                <span>{{ t("share.shareLinks", { count: activeShareLinks.length }) }}</span>
                 <button
                   type="button"
                   class="btn"
@@ -883,7 +869,7 @@ onBeforeUnmount(() => {
                   @click="toggleNewLinkForm"
                 >
                   <Plus :size="13" />
-                  <span>New link</span>
+                  <span>{{ t("share.newLink") }}</span>
                 </button>
               </div>
 
@@ -897,33 +883,33 @@ onBeforeUnmount(() => {
                     v-model="newLinkLabel"
                     type="text"
                     class="text-input"
-                    placeholder="Link label (optional)"
+                    :placeholder="t('share.linkLabelPlaceholder')"
                     maxlength="120"
-                    aria-label="Share link label"
+                    :aria-label="t('share.linkLabelAria')"
                     data-testid="share-link-label"
                   />
                   <select
                     v-model="newLinkRole"
                     class="role-select"
-                    aria-label="Share link role"
+                    :aria-label="t('share.linkRoleAria')"
                     data-testid="share-link-role"
                   >
-                    <option value="view">View</option>
-                    <option value="comment">Comment</option>
-                    <option value="suggest">Suggest</option>
-                    <option value="edit">Edit</option>
+                    <option value="view">{{ formatRoleLabel("view") }}</option>
+                    <option value="comment">{{ formatRoleLabel("comment") }}</option>
+                    <option value="suggest">{{ formatRoleLabel("suggest") }}</option>
+                    <option value="edit">{{ formatRoleLabel("edit") }}</option>
                   </select>
                   <select
                     v-model="newLinkExpiry"
                     class="role-select"
-                    aria-label="Share link expiry"
+                    :aria-label="t('share.linkExpiryAria')"
                     data-testid="share-link-expiry"
                   >
-                    <option value="1h">1 hour</option>
-                    <option value="24h">24 hours</option>
-                    <option value="7d">7 days</option>
-                    <option value="30d">30 days</option>
-                    <option value="never">Never</option>
+                    <option value="1h">{{ t("share.expiry1h") }}</option>
+                    <option value="24h">{{ t("share.expiry24h") }}</option>
+                    <option value="7d">{{ t("share.expiry7d") }}</option>
+                    <option value="30d">{{ t("share.expiry30d") }}</option>
+                    <option value="never">{{ t("common.never") }}</option>
                   </select>
                 </div>
 
@@ -934,15 +920,15 @@ onBeforeUnmount(() => {
                       type="checkbox"
                       data-testid="share-link-require-login"
                     />
-                    <span>Require OIDC sign-in</span>
+                    <span>{{ t("share.requireOidcLogin") }}</span>
                   </label>
                   <input
                     v-model="newLinkPassword"
                     type="password"
                     class="text-input new-link-pw-input"
-                    placeholder="Optional password"
+                    :placeholder="t('share.optionalPassword')"
                     autocomplete="new-password"
-                    aria-label="Optional share link password"
+                    :aria-label="t('share.optionalPasswordAria')"
                     data-testid="share-link-password"
                   />
                   <button
@@ -951,7 +937,7 @@ onBeforeUnmount(() => {
                     :disabled="creatingLink"
                     data-testid="btn-create-share-link"
                   >
-                    {{ creatingLink ? "Creating..." : "Create link" }}
+                    {{ creatingLink ? t("share.creating") : t("share.createLink") }}
                   </button>
                 </div>
               </form>
@@ -962,11 +948,11 @@ onBeforeUnmount(() => {
                 data-testid="created-share-link-callout"
               >
                 <div class="created-link-head">
-                  <span class="badge badge-ok">Link created</span>
+                  <span class="badge badge-ok">{{ t("share.linkCreated") }}</span>
                   <button
                     type="button"
                     class="row-action-btn"
-                    aria-label="Dismiss created link"
+                    :aria-label="t('share.dismissCreatedLink')"
                     @click="createdLink = null"
                   >
                     <X :size="13" />
@@ -988,16 +974,16 @@ onBeforeUnmount(() => {
                     <Share2 v-if="isNativeMobile()" :size="13" />
                     <Check v-else-if="copiedCreatedLink" :size="13" />
                     <Copy v-else :size="13" />
-                    <span>{{ isNativeMobile() ? "Share link" : copiedCreatedLink ? "Copied" : "Copy link" }}</span>
+                    <span>{{ isNativeMobile() ? t("share.shareLinkBtn") : copiedCreatedLink ? t("common.copied") : t("share.copyLinkBtn") }}</span>
                   </button>
                 </div>
               </div>
 
               <div v-if="loadingLinks && activeShareLinks.length === 0" class="share-empty">
-                Loading...
+                {{ t("common.loading") }}
               </div>
               <div v-else-if="activeShareLinks.length === 0" class="share-empty">
-                No active share links
+                {{ t("share.noActiveLinks") }}
               </div>
               <div v-else class="link-list">
                 <div
@@ -1010,12 +996,12 @@ onBeforeUnmount(() => {
                   <div class="link-card-top">
                     <div class="link-card-title">
                       <Link2 :size="14" class="link-icon" />
-                      <strong>{{ link.label || "Untitled link" }}</strong>
+                      <strong>{{ link.label || t("share.untitledLink") }}</strong>
                       <span class="badge">{{ formatRoleLabel(link.role) }}</span>
                       <span v-if="link.requireLogin" class="badge">
-                        OIDC sign-in required
+                        {{ t("share.oidcRequired") }}
                       </span>
-                      <span v-if="link.hasPassword" class="badge">Password</span>
+                      <span v-if="link.hasPassword" class="badge">{{ t("share.passwordBadge") }}</span>
                     </div>
                     <button
                       type="button"
@@ -1025,7 +1011,7 @@ onBeforeUnmount(() => {
                       :data-link-id="link.id"
                       @click="handleRevokeShareLink(link)"
                     >
-                      Revoke
+                      {{ t("share.revoke") }}
                     </button>
                   </div>
                   <div class="link-card-bot tabular">
@@ -1033,8 +1019,8 @@ onBeforeUnmount(() => {
                     <span>
                       {{
                         link.maxUses !== null
-                          ? `${link.useCount}/${link.maxUses} uses`
-                          : `${link.useCount} uses`
+                          ? t("share.usesLimited", { used: link.useCount, max: link.maxUses })
+                          : t("share.usesUnlimited", { used: link.useCount })
                       }}
                     </span>
                   </div>
@@ -1051,7 +1037,7 @@ onBeforeUnmount(() => {
             <div class="dialog-section">
               <div class="audit-toolbar">
                 <span class="home-count tabular" data-testid="audit-total-count">
-                  {{ auditTotal === 1 ? "1 event" : `${auditTotal} events` }}
+                  {{ auditTotal === 1 ? t("share.eventsOne") : t("share.eventsMany", { count: auditTotal }) }}
                 </span>
                 <div class="audit-actions">
                   <button
@@ -1062,7 +1048,7 @@ onBeforeUnmount(() => {
                     @click="loadAuditLogs"
                   >
                     <RefreshCw :size="13" />
-                    <span>Refresh</span>
+                    <span>{{ t("common.refresh") }}</span>
                   </button>
                   <component
                     :is="isNativeMobile() ? 'button' : 'a'"
@@ -1077,25 +1063,25 @@ onBeforeUnmount(() => {
                     @click="exportNativeAudit(link.href, link.filename)"
                   >
                     <Download :size="13" />
-                    <span>Export {{ link.format.toUpperCase() }}</span>
+                    <span>{{ t("share.exportFormat", { format: link.format.toUpperCase() }) }}</span>
                   </component>
                 </div>
               </div>
 
               <div v-if="loadingAudit && auditItems.length === 0" class="share-empty">
-                Loading...
+                {{ t("common.loading") }}
               </div>
               <div v-else-if="auditItems.length === 0" class="share-empty">
-                No audit events
+                {{ t("share.noAuditEvents") }}
               </div>
               <div v-else class="audit-table-wrap">
                 <table class="audit-table" data-testid="audit-log-table">
                   <thead>
                     <tr>
-                      <th>Time</th>
-                      <th>Action</th>
-                      <th>Actor</th>
-                      <th>Details</th>
+                      <th>{{ t("share.colTime") }}</th>
+                      <th>{{ t("share.colAction") }}</th>
+                      <th>{{ t("share.colActor") }}</th>
+                      <th>{{ t("share.colDetails") }}</th>
                     </tr>
                   </thead>
                   <tbody>

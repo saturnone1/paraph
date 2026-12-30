@@ -1,26 +1,24 @@
 <script setup lang="ts">
 import { KeyRound, Lock, Moon, Sun } from "lucide-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiClientError, enterDemo, loginLocal } from "../api/client";
-import { HTTPS_REQUIRED, isNativeMobile } from "../mobile/native";
+import { locale, t, type MessageKey } from "../i18n";
+import { httpsRequiredMessage, isNativeMobile } from "../mobile/native";
 import { signInWithNativeOidc } from "../mobile/navigation";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
 import { sanitizeSafeNextPath } from "../utils/redirect";
 
-const LOGIN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
-  oidc_failed: "Single sign-on failed. Please try again.",
-  oidc_provider_error: "Your identity provider rejected the sign-in request.",
-  group_denied: "Your account does not belong to an allowed group.",
-  email_conflict:
-    "An account with this email already exists with a different sign-in method.",
-  email_unverified:
-    "Your identity provider account email must be verified before signing in.",
-  invalid_state:
-    "Your sign-in session expired or was invalid. Please try again.",
-  auth_required: "Please sign in to continue.",
-  share_unavailable: "This share link is unavailable.",
+const LOGIN_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
+  oidc_failed: "auth.err.oidc_failed",
+  oidc_provider_error: "auth.err.oidc_provider_error",
+  group_denied: "auth.err.group_denied",
+  email_conflict: "auth.err.email_conflict",
+  email_unverified: "auth.err.email_unverified",
+  invalid_state: "auth.err.invalid_state",
+  auth_required: "auth.err.auth_required",
+  share_unavailable: "auth.err.share_unavailable",
 };
 
 const route = useRoute();
@@ -43,9 +41,10 @@ const queryError = computed(() => {
     return null;
   }
   const code = raw.trim().toLowerCase();
-  if (code === "secure_cookie_rejected") return isNativeMobile() ? HTTPS_REQUIRED : null;
+  if (code === "secure_cookie_rejected") return isNativeMobile() ? httpsRequiredMessage() : null;
   if (code === "share_unavailable" && !isNativeMobile()) return null;
-  return LOGIN_ERROR_MESSAGES[code] ?? null;
+  const key = LOGIN_ERROR_KEYS[code];
+  return key ? t(key) : null;
 });
 
 const displayedError = computed(() => submitError.value ?? queryError.value);
@@ -72,7 +71,7 @@ async function startOidcLogin(): Promise<void> {
     try {
       await signInWithNativeOidc(router, nextPath.value);
     } catch (error) {
-      submitError.value = error instanceof Error ? error.message : "Unable to sign in with SSO.";
+      submitError.value = error instanceof Error ? error.message : t("auth.ssoFailed");
     } finally {
       signingInWithSso.value = false;
     }
@@ -88,7 +87,7 @@ async function handleLogin(): Promise<void> {
   }
   const trimmedEmail = email.value.trim();
   if (!auth.demo && (trimmedEmail.length === 0 || password.value.length === 0)) {
-    submitError.value = "Email and password are required";
+    submitError.value = t("auth.emailPasswordRequired");
     return;
   }
   submitting.value = true;
@@ -104,21 +103,25 @@ async function handleLogin(): Promise<void> {
     } else if (err instanceof Error) {
       submitError.value = err.message;
     } else {
-      submitError.value = "Sign in failed";
+      submitError.value = t("auth.signInFailed");
     }
   } finally {
     submitting.value = false;
   }
 }
 
+watch(locale, () => {
+  document.title = t("auth.pageTitle");
+});
+
 onMounted(async () => {
-  document.title = "Sign in · Paraph";
+  document.title = t("auth.pageTitle");
   session.setTheme(session.theme);
   try {
     await auth.loadMe();
   } catch (err) {
     submitError.value =
-      err instanceof Error ? err.message : "Unable to load authentication state";
+      err instanceof Error ? err.message : t("auth.authStateError");
     return;
   }
   if ((auth.authenticated || auth.devOpenAccess) && !queryError.value && !oidcRequired.value) {
@@ -141,13 +144,13 @@ onMounted(async () => {
           v-if="isNativeMobile()"
           :to="{ name: 'connect', query: { next: nextPath } }"
           class="btn btn-ghost native-switch"
-        >Switch server</RouterLink>
+        >{{ t("auth.switchServer") }}</RouterLink>
         <button
           type="button"
           class="btn btn-ghost btn-icon"
           data-testid="toggle-theme"
-          :aria-label="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
-          :title="session.theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'"
+          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
+          :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
           @click="session.toggleTheme()"
         >
           <Moon v-if="session.theme === 'light'" :size="14" />
@@ -159,7 +162,7 @@ onMounted(async () => {
     <main class="auth-stage">
       <section class="auth-card" aria-labelledby="login-heading">
         <div class="auth-card-head">
-          <h1 id="login-heading" class="auth-title">Sign in</h1>
+          <h1 id="login-heading" class="auth-title">{{ t("auth.signIn") }}</h1>
         </div>
 
         <div
@@ -172,10 +175,10 @@ onMounted(async () => {
         </div>
 
         <button v-if="auth.demo" class="btn btn-primary auth-btn-full" data-testid="enter-demo"
-          :disabled="submitting" @click="handleLogin">Enter demo</button>
+          :disabled="submitting" @click="handleLogin">{{ t("auth.enterDemo") }}</button>
 
         <p v-if="!auth.demo && oidcRequired && auth.loaded && !auth.oidcEnabled" role="alert">
-          OIDC sign-in is unavailable.
+          {{ t("auth.oidcUnavailable") }}
         </p>
 
         <div v-if="auth.oidcEnabled" class="auth-section">
@@ -187,7 +190,7 @@ onMounted(async () => {
             @click="startOidcLogin"
           >
             <KeyRound :size="14" />
-            <span>Sign in with {{ auth.oidcDisplayName?.trim() || "SSO" }}</span>
+            <span>{{ t("auth.signInWith", { provider: auth.oidcDisplayName?.trim() || "SSO" }) }}</span>
           </button>
         </div>
 
@@ -196,7 +199,7 @@ onMounted(async () => {
           class="auth-divider"
           role="separator"
         >
-          <span>Local account</span>
+          <span>{{ t("auth.localAccount") }}</span>
         </div>
 
         <form
@@ -205,7 +208,7 @@ onMounted(async () => {
           @submit.prevent="handleLogin"
         >
           <label class="auth-field">
-            <span class="auth-label">Email</span>
+            <span class="auth-label">{{ t("auth.email") }}</span>
             <input
               v-model="email"
               type="email"
@@ -218,7 +221,7 @@ onMounted(async () => {
           </label>
 
           <label class="auth-field">
-            <span class="auth-label">Password</span>
+            <span class="auth-label">{{ t("auth.password") }}</span>
             <input
               v-model="password"
               type="password"
@@ -240,7 +243,7 @@ onMounted(async () => {
             data-testid="btn-local-login"
           >
             <Lock :size="14" />
-            <span>{{ submitting ? "Signing in..." : "Sign in" }}</span>
+            <span>{{ submitting ? t("auth.signingIn") : t("auth.signIn") }}</span>
           </button>
         </form>
       </section>

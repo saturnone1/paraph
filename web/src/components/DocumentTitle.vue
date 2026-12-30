@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { ApiClientError, updateDocMeta } from "../api/client";
+import { t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
 
 defineProps<{ inPage?: boolean }>();
@@ -92,7 +93,7 @@ async function commitTitleEdit(): Promise<void> {
         ? err.message
         : err instanceof Error
           ? err.message
-          : "Failed to rename document";
+          : t("editor.renameFailed");
   } finally {
     if (isMounted && session.docUuid === currentUuid) {
       titleSaving = false;
@@ -111,7 +112,7 @@ async function commitTitleEdit(): Promise<void> {
       class="doc-title-input"
       :data-testid="inPage ? undefined : 'editor-doc-title-input'"
       maxlength="200"
-      aria-label="Document title"
+      :aria-label="t('editor.docTitleAria')"
       @keydown.enter.prevent="commitTitleEdit"
       @keydown.escape.prevent="cancelTitleEdit"
       @blur="commitTitleEdit"
@@ -122,7 +123,7 @@ async function commitTitleEdit(): Promise<void> {
       class="doc-slug-title doc-title-btn"
       :data-testid="inPage ? undefined : 'editor-doc-title'"
       :data-doc-slug="session.docId"
-      title="Rename document"
+      :title="t('editor.renameTitle')"
       @click="startTitleEdit"
     >
       {{ displayTitle }}
