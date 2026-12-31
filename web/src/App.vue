@@ -120,7 +120,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
       reset: auth.demo.interval === 3600 ? t("app.demoHourlyReset") : t("app.demoNextReset"),
       minutes,
     }) }}
-    <a href="https://paraph.page">Paraph</a>
+    <a href="https://paraph.page">Calliope</a>
   </aside>
   <RouterView />
   <OpeningDocument v-if="opening.active" />

@@ -3,6 +3,8 @@ import { onMounted } from "vue";
 import { RouterLink } from "vue-router";
 import { t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
+import BrandLockup from "./BrandLockup.vue";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 const session = useDocSessionStore();
 onMounted(() => {
@@ -15,10 +17,7 @@ onMounted(() => {
   <div class="paraph-shell">
     <header class="app-header home-header">
       <div class="header-left">
-        <RouterLink to="/" class="brand-lockup brand-link" aria-label="Paraph">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </RouterLink>
+        <BrandLockup to="/" />
       </div>
     </header>
     <main id="main-content" tabindex="-1" class="auth-stage" data-testid="not-found">
@@ -28,5 +27,6 @@ onMounted(() => {
         <RouterLink to="/" class="btn btn-primary">{{ t("common.backToDocuments") }}</RouterLink>
       </section>
     </main>
+    <CornerBrandFooter variant="auth" />
   </div>
 </template>

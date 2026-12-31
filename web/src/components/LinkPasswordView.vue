@@ -6,6 +6,8 @@ import { ApiClientError, unlockShareLink } from "../api/client";
 import { locale, t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
 import { sanitizeSafeNextPath } from "../utils/redirect";
+import BrandLockup from "./BrandLockup.vue";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 const router = useRouter();
 const session = useDocSessionStore();
@@ -56,10 +58,7 @@ onMounted(() => {
   <div class="paraph-shell">
     <header class="app-header">
       <div class="header-left">
-        <span class="brand-lockup">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </span>
+        <BrandLockup />
       </div>
       <div class="header-right">
         <button
@@ -116,5 +115,6 @@ onMounted(() => {
         </form>
       </section>
     </main>
+    <CornerBrandFooter variant="auth" />
   </div>
 </template>

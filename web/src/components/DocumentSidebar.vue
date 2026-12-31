@@ -5,6 +5,7 @@ import { listDocs, listFolders, type DocRecord, type Folder } from "../api/clien
 import { openFolders } from "../editor/document-sidebar";
 import { t } from "../i18n";
 import { useDocSessionStore } from "../stores/session";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 // Keyed by space in the parent, so `teamId` never changes here.
 const props = defineProps<{ teamId: string | null; name: string }>();
@@ -126,5 +127,6 @@ const rows = computed(() => {
         </li>
       </ul>
     </nav>
+    <CornerBrandFooter variant="sidebar" />
   </aside>
 </template>

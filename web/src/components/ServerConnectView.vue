@@ -8,6 +8,8 @@ import { getServerUrl, parseServerUrl, setServerUrl } from "../mobile/native";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
 import { sanitizeSafeNextPath } from "../utils/redirect";
+import BrandLockup from "./BrandLockup.vue";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 const router = useRouter();
 const route = useRoute();
@@ -47,10 +49,7 @@ async function connect(): Promise<void> {
 <template>
   <div class="paraph-shell">
     <header class="app-header">
-      <span class="brand-lockup">
-        <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-        Paraph
-      </span>
+      <BrandLockup />
       <button
         type="button"
         class="btn btn-ghost btn-icon"
@@ -92,5 +91,6 @@ async function connect(): Promise<void> {
         </form>
       </section>
     </main>
+    <CornerBrandFooter variant="auth" />
   </div>
 </template>

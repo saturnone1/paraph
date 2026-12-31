@@ -5,7 +5,7 @@ import { initialsFor, slotClass } from "../utils/presentation";
 import { FolderInput, FolderTree, Clock3, Ellipsis, MessageSquare, LogOut, Moon, PanelLeft, Share2, ShieldCheck, Sun, Wifi, WifiOff } from "lucide-vue-next";
 import { PopoverContent, PopoverRoot, PopoverTrigger } from "reka-ui";
 import { computed, ref, watch } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { useRouter } from "vue-router";
 import { ApiClientError, type MarkdownDiffStats } from "../api/client";
 import { t } from "../i18n";
 import { localizeSystemName } from "../i18n/translate-server";
@@ -20,6 +20,7 @@ import DocumentTitle from "./DocumentTitle.vue";
 import FolderDialog from "./FolderDialog.vue";
 import { useTeamsStore } from "../stores/teams";
 import NotificationsBell from "./NotificationsBell.vue";
+import BrandLockup from "./BrandLockup.vue";
 
 const props = defineProps<{ mobile: boolean; compactUtilities?: boolean; outlineOpen: boolean; canToggleOutline: boolean; docsOpen: boolean; canToggleDocs: boolean }>();
 const useUtilityMenu = computed(() => props.mobile || Boolean(props.compactUtilities));
@@ -135,15 +136,7 @@ const statusLabel = computed(() => {
 <template>
   <header class="app-header editor-header">
     <div class="header-left">
-      <RouterLink
-        to="/"
-        class="brand-lockup brand-link"
-        data-testid="nav-docs-home"
-        aria-label="Paraph"
-      >
-        <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-        <span>Paraph</span>
-      </RouterLink>
+      <BrandLockup to="/" data-testid="nav-docs-home" />
       <span class="crumb-sep">/</span>
 
       <DocumentTitle />

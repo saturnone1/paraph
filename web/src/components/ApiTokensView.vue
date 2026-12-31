@@ -19,6 +19,8 @@ import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
 import ApiTokenCopyButton from "./ApiTokenCopyButton.vue";
 import ApiTokenTable from "./ApiTokenTable.vue";
+import BrandLockup from "./BrandLockup.vue";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 const auth = useAuthStore();
 const session = useDocSessionStore();
@@ -212,10 +214,7 @@ const setupSnippets = computed(() => {
   <div class="paraph-shell">
     <header class="app-header home-header">
       <div class="header-left">
-        <span class="brand-lockup">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </span>
+        <BrandLockup to="/" />
         <span class="crumb-sep">/</span>
         <span class="home-crumb">{{ t("common.apiMcp") }}</span>
       </div>
@@ -349,6 +348,7 @@ const setupSnippets = computed(() => {
             <p v-else-if="!error" class="admin-muted">{{ t("tokens.noTokensYet") }}</p>
           </section>
         </div>
+        <CornerBrandFooter variant="page" />
       </main>
     </div>
   </div>

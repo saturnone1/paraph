@@ -347,7 +347,7 @@ async function loadDocMetadata(slug: string, token: number): Promise<void> {
       return;
     }
     session.applyDocRecord(record);
-    document.title = `${record.title} · Paraph`;
+    document.title = `${record.title} · Calliope`;
     if (record.trashedAt !== null) {
       collabClient?.markDocTrashed();
       syncEditorEditable();
@@ -402,7 +402,7 @@ async function mountDocumentSession(resetSeed?: ResetSeed): Promise<void> {
 
   const token = ++metadataRequestToken;
   session.resetDocMetadata(slug);
-  document.title = `${slug} · Paraph`;
+  document.title = `${slug} · Calliope`;
   session.connectionStatus = "connecting";
   session.isHydrated = false;
   session.role = "view";
@@ -471,7 +471,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
         return;
       }
       session.applyDocRecord(record);
-      document.title = `${record.title} · Paraph`;
+      document.title = `${record.title} · Calliope`;
       userRole = record.effectiveRole ?? "view";
       initialMode = defaultModeForRole(userRole);
       userName = auth.user?.displayName ?? t("common.guest");
@@ -520,7 +520,7 @@ async function bindDocumentSession({ seq, slug, token, socket, resetSeed }: {
       session.role = "view";
       session.mode = "viewing";
       session.connectionStatus = "offline";
-      document.title = `${t(session.loadFailure === "notFound" ? "editor.docNotFound" : "editor.docLoadFailed")} · Paraph`;
+      document.title = `${t(session.loadFailure === "notFound" ? "editor.docNotFound" : "editor.docLoadFailed")} · Calliope`;
       syncEditorEditable();
       return;
     }

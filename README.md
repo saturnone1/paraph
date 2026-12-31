@@ -168,6 +168,14 @@ Every setting in [`config.sample.toml`](config.sample.toml) has a `PARAPH__SECTI
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev shell, `just check` and the contribution guidelines. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
+## Calliope / LIG Theme & Branding
+
+This branch (`lig/theme`) applies the **Calliope** product identity and **LIG Defense & Aerospace** visual theme to the web UI while keeping internal package, CLI, and protocol identifiers (`paraph`) intact.
+
+- **Brand assets & usage guide**: [`web/public/brand/calliope/README.md`](web/public/brand/calliope/README.md)
+- **Bundled offline fonts**: Pretendard and Montserrat (SIL OFL 1.1, [`web/public/fonts/Pretendard-OFL.txt`](web/public/fonts/Pretendard-OFL.txt), [`web/public/fonts/Montserrat-OFL.txt`](web/public/fonts/Montserrat-OFL.txt)) alongside Newsreader and JetBrains Mono — zero external CDN or Google Fonts requests.
+- **Private LIG CI artwork**: Official LIG Defense & Aerospace signature files are excluded from Git via `.gitignore` (`web/public/brand/lig/private/`). Public builds render a clean text attribution (`LIG Defense & Aerospace`) in corner/footer zones. For local/internal LIG builds, place unmodified signature PNGs in `web/public/brand/lig/private/` and build with `VITE_LIG_ARTWORK=true` (see [`web/public/brand/lig/README.md`](web/public/brand/lig/README.md)).
+
 ## License
 
 Paraph is free software under the [GNU Affero General Public License v3.0](LICENSE). If you run a modified version as a network service, the AGPL requires you to offer its source to that service's users.

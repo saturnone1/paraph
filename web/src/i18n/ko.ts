@@ -66,7 +66,8 @@ export const ko: Record<MessageKey, string> = {
   "common.calendar": "달력",
   "common.apiMcp": "API 및 MCP",
   "common.networkError": "서버에 연결할 수 없습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.",
-  "notFound.pageTitle": "페이지를 찾을 수 없음 · Paraph",
+  "brand.formerlyParaph": "구 Paraph",
+  "notFound.pageTitle": "페이지를 찾을 수 없음 · Calliope",
   "notFound.heading": "페이지를 찾을 수 없습니다",
   "notFound.body": "주소가 잘못되었거나 삭제된 페이지입니다.",
 
@@ -134,7 +135,7 @@ export const ko: Record<MessageKey, string> = {
   "auth.signingIn": "로그인 중…",
   "auth.signOut": "로그아웃",
   "auth.signOutFailed": "로그아웃에 실패했습니다",
-  "auth.pageTitle": "로그인 · Paraph",
+  "auth.pageTitle": "로그인 · Calliope",
   "auth.enterDemo": "데모 입장",
   "auth.oidcUnavailable": "OIDC 로그인을 사용할 수 없습니다.",
   "auth.signInWith": "{provider}(으)로 로그인",
@@ -156,7 +157,7 @@ export const ko: Record<MessageKey, string> = {
   "auth.err.share_unavailable": "이 공유 링크를 사용할 수 없습니다.",
 
   // Link Password
-  "linkPassword.pageTitle": "링크 잠금 해제 · Paraph",
+  "linkPassword.pageTitle": "링크 잠금 해제 · Calliope",
   "linkPassword.heading": "보호된 링크",
   "linkPassword.label": "링크 비밀번호",
   "linkPassword.required": "비밀번호를 입력해 주세요",
@@ -165,28 +166,28 @@ export const ko: Record<MessageKey, string> = {
   "linkPassword.unableToUnlock": "링크 잠금을 해제할 수 없습니다",
 
   // Native Mobile Connect
-  "connect.pageTitle": "Paraph 서버 연결",
-  "connect.heading": "Paraph 서버 연결",
-  "connect.subtitle": "사용 중인 Paraph 서버 주소를 입력하세요.",
+  "connect.pageTitle": "Calliope 서버 연결",
+  "connect.heading": "Calliope 서버 연결",
+  "connect.subtitle": "사용 중인 Calliope 서버 주소를 입력하세요.",
   "connect.serverUrl": "서버 URL",
   "connect.connect": "연결",
   "connect.connecting": "연결 중…",
-  "connect.connectedTo": "Paraph {version}에 연결되었습니다",
-  "connect.unableToConnect": "Paraph 서버에 연결할 수 없습니다.",
+  "connect.connectedTo": "Calliope {version}에 연결되었습니다",
+  "connect.unableToConnect": "Calliope 서버에 연결할 수 없습니다.",
   "connect.enterCompleteUrl": "https:// 또는 http://를 포함한 전체 서버 URL을 입력하세요.",
   "connect.enterHttpHttps": "경로, 쿼리 또는 자격 증명 없이 HTTP 또는 HTTPS 서버 주소를 입력하세요.",
   "connect.useHttpsOutsideLan": "로컬 네트워크 외부의 서버에는 HTTPS를 사용하세요.",
   "connect.httpsRequired": "이 서버는 로그인에 HTTPS가 필요합니다. HTTPS 주소를 사용하거나 서버의 public_url을 LAN HTTP 주소로 설정하세요.",
-  "connect.connectFirst": "먼저 Paraph 서버에 연결하세요.",
-  "connect.invalidHealth": "서버가 올바른 Paraph 상태 응답을 반환하지 않았습니다.",
+  "connect.connectFirst": "먼저 Calliope 서버에 연결하세요.",
+  "connect.invalidHealth": "서버가 올바른 Calliope 상태 응답을 반환하지 않았습니다.",
   "connect.invalidHealthFormat": "서버가 잘못된 상태 응답을 반환했습니다.",
-  "connect.serverUnavailable": "Paraph 서버를 사용할 수 없습니다.",
+  "connect.serverUnavailable": "Calliope 서버를 사용할 수 없습니다.",
   "connect.invalidShareDest": "서버가 잘못된 공유 링크 경로를 반환했습니다.",
   "connect.invalidSignInRequest": "서버가 잘못된 로그인 요청을 반환했습니다.",
   "connect.nativeDownloadUnavailable": "네이티브 다운로드를 사용할 수 없습니다.",
 
   // Docs Home
-  "home.pageTitle": "문서 · Paraph",
+  "home.pageTitle": "문서 · Calliope",
   "home.newFolder": "새 폴더",
   "home.spacesAria": "공간",
   "home.searchPlaceholder": "문서 검색",
@@ -675,7 +676,7 @@ export const ko: Record<MessageKey, string> = {
   "share.dismissCreatedLink": "생성된 링크 닫기",
   "share.shareLinkBtn": "링크 공유",
   "share.copyLinkBtn": "링크 복사",
-  "share.shareDocTitle": "Paraph 문서 공유",
+  "share.shareDocTitle": "Calliope 문서 공유",
   "share.unableToShareLink": "링크를 공유할 수 없습니다",
   "share.unableToCopyLink": "링크를 클립보드에 복사할 수 없습니다",
   "share.noActiveLinks": "활성 공유 링크가 없습니다.",
@@ -782,7 +783,7 @@ export const ko: Record<MessageKey, string> = {
   "notifications.kind.agent_suggestion": "에이전트 제안",
 
   // API Tokens
-  "tokens.pageTitle": "API 및 MCP · Paraph",
+  "tokens.pageTitle": "API 및 MCP · Calliope",
   "tokens.heading": "API 및 에이전트 토큰",
   "tokens.checkingSession": "세션을 확인하는 중…",
   "tokens.tokenCreated": "토큰이 생성되었습니다",
@@ -837,7 +838,7 @@ export const ko: Record<MessageKey, string> = {
   "tokens.revokeAria": "{name} 폐기",
 
   // Admin Console
-  "admin.pageTitle": "관리자 콘솔 · Paraph",
+  "admin.pageTitle": "관리자 콘솔 · Calliope",
   "admin.consoleTitle": "관리자 콘솔",
   "admin.checkingAccess": "접근 권한을 확인하는 중…",
   "admin.accessDenied": "접근 거부됨",
@@ -983,7 +984,7 @@ export const ko: Record<MessageKey, string> = {
   "admin.disable": "비활성화",
 
   // Calendar
-  "calendar.pageTitle": "달력 · Paraph",
+  "calendar.pageTitle": "달력 · Calliope",
   "calendar.heading": "일지 달력",
   "calendar.prevMonth": "이전 달",
   "calendar.nextMonth": "다음 달",

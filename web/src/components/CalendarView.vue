@@ -23,6 +23,7 @@ import { intlLocale, locale, t } from "../i18n";
 import { excerptText } from "../utils/doc-excerpt";
 import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
+import BrandLockup from "./BrandLockup.vue";
 import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
@@ -440,10 +441,7 @@ onBeforeUnmount(() => {
   <div class="paraph-shell calendar-shell">
     <header class="app-header home-header calendar-header">
       <div class="header-left">
-        <RouterLink to="/" class="brand-lockup brand-link" aria-label="Paraph">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </RouterLink>
+        <BrandLockup to="/" />
         <span class="crumb-sep">/</span>
         <span class="home-crumb">{{ t("common.calendar") }}</span>
       </div>

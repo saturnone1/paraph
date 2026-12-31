@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { isNativeMobile } from "../mobile/native";
+import BrandLockup from "./BrandLockup.vue";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 import { formatRelativeTime, initialsFor, slotClass } from "../utils/presentation";
 import {
   CalendarDays,
@@ -845,10 +847,7 @@ onBeforeUnmount(() => {
   <div class="paraph-shell">
     <header class="app-header home-header docs-home-header">
       <div class="header-left">
-        <span class="brand-lockup">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </span>
+        <BrandLockup />
         <span class="crumb-sep">/</span>
         <span class="home-crumb">{{ t("common.documents") }}</span>
       </div>
@@ -1189,6 +1188,7 @@ onBeforeUnmount(() => {
             </template>
           </div>
         </div>
+        <CornerBrandFooter variant="page" />
       </div>
     </main>
     <div v-if="trashedDoc" class="suggestion-toast" data-testid="trash-toast">

@@ -12,6 +12,8 @@ import AdminTeams from "./AdminTeams.vue";
 import AdminTokens from "./AdminTokens.vue";
 import AdminUsers from "./AdminUsers.vue";
 import AdminWebhooks from "./AdminWebhooks.vue";
+import BrandLockup from "./BrandLockup.vue";
+import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 const auth = useAuthStore();
 const session = useDocSessionStore();
@@ -69,10 +71,7 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
   <div class="paraph-shell admin-shell">
     <header class="app-header home-header">
       <div class="header-left">
-        <span class="brand-lockup">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </span>
+        <BrandLockup to="/" />
         <span class="crumb-sep">/</span>
         <span class="home-crumb">{{ t("common.admin") }}</span>
       </div>
@@ -132,6 +131,7 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
         <TabsContent value="tokens" class="admin-panel"><AdminTokens v-if="activeTab === 'tokens'" /></TabsContent>
         <TabsContent value="webhooks" class="admin-panel"><AdminWebhooks v-if="activeTab === 'webhooks'" /></TabsContent>
       </TabsRoot>
+      <CornerBrandFooter variant="page" />
     </main>
   </div>
 </template>

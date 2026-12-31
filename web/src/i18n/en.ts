@@ -64,7 +64,8 @@ export const en = {
   "common.calendar": "Calendar",
   "common.apiMcp": "API & MCP",
   "common.networkError": "Could not reach the server. Check your connection and try again.",
-  "notFound.pageTitle": "Page not found · Paraph",
+  "brand.formerlyParaph": "Formerly Paraph",
+  "notFound.pageTitle": "Page not found · Calliope",
   "notFound.heading": "Page not found",
   "notFound.body": "The address is wrong or the page was removed.",
 
@@ -132,7 +133,7 @@ export const en = {
   "auth.signingIn": "Signing in…",
   "auth.signOut": "Sign out",
   "auth.signOutFailed": "Sign out failed",
-  "auth.pageTitle": "Sign in · Paraph",
+  "auth.pageTitle": "Sign in · Calliope",
   "auth.enterDemo": "Enter demo",
   "auth.oidcUnavailable": "OIDC sign-in is unavailable.",
   "auth.signInWith": "Sign in with {provider}",
@@ -154,7 +155,7 @@ export const en = {
   "auth.err.share_unavailable": "This share link is unavailable.",
 
   // Link Password
-  "linkPassword.pageTitle": "Unlock link · Paraph",
+  "linkPassword.pageTitle": "Unlock link · Calliope",
   "linkPassword.heading": "Protected link",
   "linkPassword.label": "Link password",
   "linkPassword.required": "Password is required",
@@ -163,28 +164,28 @@ export const en = {
   "linkPassword.unableToUnlock": "Unable to unlock link",
 
   // Native Mobile Connect
-  "connect.pageTitle": "Connect to Paraph",
-  "connect.heading": "Connect to Paraph",
-  "connect.subtitle": "Enter the address of your Paraph server.",
+  "connect.pageTitle": "Connect to Calliope",
+  "connect.heading": "Connect to Calliope",
+  "connect.subtitle": "Enter the address of your Calliope server.",
   "connect.serverUrl": "Server URL",
   "connect.connect": "Connect",
   "connect.connecting": "Connecting…",
-  "connect.connectedTo": "Connected to Paraph {version}",
-  "connect.unableToConnect": "Unable to connect to the Paraph server.",
+  "connect.connectedTo": "Connected to Calliope {version}",
+  "connect.unableToConnect": "Unable to connect to the Calliope server.",
   "connect.enterCompleteUrl": "Enter a complete server URL, including https:// or http://.",
   "connect.enterHttpHttps": "Enter an HTTP or HTTPS server address without a path, query, or credentials.",
   "connect.useHttpsOutsideLan": "Use HTTPS for a server outside your local network.",
   "connect.httpsRequired": "This server requires HTTPS for sign-in. Use its HTTPS address or set the server's public_url to the LAN HTTP address.",
-  "connect.connectFirst": "Connect to a Paraph server first.",
-  "connect.invalidHealth": "The server did not return a Paraph health check.",
+  "connect.connectFirst": "Connect to a Calliope server first.",
+  "connect.invalidHealth": "The server did not return a Calliope health check.",
   "connect.invalidHealthFormat": "The server returned an invalid health check.",
-  "connect.serverUnavailable": "The Paraph server is unavailable.",
+  "connect.serverUnavailable": "The Calliope server is unavailable.",
   "connect.invalidShareDest": "The server returned an invalid share link destination.",
   "connect.invalidSignInRequest": "The server returned an invalid sign-in request.",
   "connect.nativeDownloadUnavailable": "Native download is unavailable.",
 
   // Docs Home
-  "home.pageTitle": "Documents · Paraph",
+  "home.pageTitle": "Documents · Calliope",
   "home.newFolder": "New folder",
   "home.spacesAria": "Spaces",
   "home.searchPlaceholder": "Search documents",
@@ -673,7 +674,7 @@ export const en = {
   "share.dismissCreatedLink": "Dismiss created link",
   "share.shareLinkBtn": "Share link",
   "share.copyLinkBtn": "Copy link",
-  "share.shareDocTitle": "Share Paraph document",
+  "share.shareDocTitle": "Share Calliope document",
   "share.unableToShareLink": "Unable to share link",
   "share.unableToCopyLink": "Unable to copy link to clipboard",
   "share.noActiveLinks": "No active share links.",
@@ -780,7 +781,7 @@ export const en = {
   "notifications.kind.agent_suggestion": "Agent suggestion",
 
   // API Tokens
-  "tokens.pageTitle": "API & MCP · Paraph",
+  "tokens.pageTitle": "API & MCP · Calliope",
   "tokens.heading": "API & agent tokens",
   "tokens.checkingSession": "Checking your session…",
   "tokens.tokenCreated": "Token created",
@@ -835,7 +836,7 @@ export const en = {
   "tokens.revokeAria": "Revoke {name}",
 
   // Admin Console
-  "admin.pageTitle": "Admin Console · Paraph",
+  "admin.pageTitle": "Admin Console · Calliope",
   "admin.consoleTitle": "Admin console",
   "admin.checkingAccess": "Checking access…",
   "admin.accessDenied": "Access denied",
@@ -981,7 +982,7 @@ export const en = {
   "admin.disable": "Disable",
 
   // Calendar
-  "calendar.pageTitle": "Calendar · Paraph",
+  "calendar.pageTitle": "Calendar · Calliope",
   "calendar.heading": "Journal Calendar",
   "calendar.prevMonth": "Previous month",
   "calendar.nextMonth": "Next month",

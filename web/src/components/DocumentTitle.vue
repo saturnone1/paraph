@@ -154,7 +154,7 @@ async function commitTitleEdit(): Promise<void> {
       return;
     }
     session.applyDocRecord(updated);
-    document.title = `${updated.title} · Paraph`;
+    document.title = `${updated.title} · Calliope`;
   } catch (err) {
     if (!isMounted || session.docUuid !== currentUuid) {
       return;
