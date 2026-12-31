@@ -90,12 +90,12 @@ export function renderMermaid(source: string, dark: boolean, signal: AbortSignal
       theme: "base",
       themeVariables: {
         darkMode: dark,
-        background: dark ? "#111419" : "#f4f1ea",
-        primaryColor: dark ? "#233a37" : "#dcebe5",
-        primaryTextColor: dark ? "#eceae4" : "#181715",
-        primaryBorderColor: dark ? "#54b5a0" : "#377465",
-        lineColor: dark ? "#a6a8b2" : "#59554e",
-        textColor: dark ? "#eceae4" : "#181715",
+        background: dark ? "#0A1322" : "#F2F5FA",
+        primaryColor: dark ? "#192B46" : "#E8F1FF",
+        primaryTextColor: dark ? "#F2F6FF" : "#17263D",
+        primaryBorderColor: dark ? "#8ABAFF" : "#002F6D",
+        lineColor: dark ? "#BDCBE0" : "#546479",
+        textColor: dark ? "#F2F6FF" : "#17263D",
       },
       secure: [
         "secure", "securityLevel", "startOnLoad", "maxTextSize", "maxEdges", "suppressErrorRendering",

@@ -292,7 +292,7 @@ export async function nativeShare(options: ShareOptions): Promise<void> {
 
 export function syncNativeTheme(theme: "light" | "dark"): void {
   if (!isNativeMobile()) return;
-  const color = theme === "light" ? "#F7F5F0" : "#141619";
+  const color = theme === "light" ? "#F4F7FB" : "#0D1729";
   document.documentElement.style.setProperty("--native-chrome", color);
   void StatusBar.setStyle({ style: theme === "light" ? Style.Light : Style.Dark }).catch(reportNativeError);
 }
