@@ -6,6 +6,7 @@ import {
 import { type LoroDoc, LoroList, LoroMap, type ContainerID, type WasmSuggestOpResult } from "loro-prosemirror/wasm";
 import { chainCommands, joinBackward, joinForward, liftEmptyBlock, splitBlock } from "@tiptap/pm/commands";
 import { liftListItem, sinkListItem, splitListItem } from "@tiptap/pm/schema-list";
+import { TableMap } from "@tiptap/pm/tables";
 import type { Mapping } from "@tiptap/pm/transform";
 import { Fragment, type Node, type ResolvedPos, Slice } from "prosemirror-model";
 import { type Command, EditorState, NodeSelection, Selection, TextSelection, type Transaction } from "prosemirror-state";
@@ -135,8 +136,27 @@ function childPos(parent: Node, start: number, index: number) {
   return pos;
 }
 
+/**
+ * Whether the parts of a changed table node can be proposed on their own. The old and the new parts stand side by
+ * side until the review, so a row must not hold two versions of several cells, nor a table rows of different widths.
+ */
+function keepsTableShape(from: Node, to: Node): boolean {
+  if (from.type.spec.tableRole === "table") return TableMap.get(from).width === TableMap.get(to).width;
+  if (from.type.spec.tableRole !== "row") return true;
+  if (from.childCount !== to.childCount) return false;
+  let changed = 0;
+  for (let i = 0; i < from.childCount; i += 1) {
+    if (from.child(i).eq(to.child(i))) continue;
+    changed += 1;
+    if (!from.child(i).sameMarkup(to.child(i))) return false;
+  }
+  return changed === 1;
+}
+
 /** Proposes the blocks that a transaction on the live document changed. */
-function suggestChange(view: EditorView, controller: SuggestModeController, live: EditorState, tr: Transaction): boolean {
+function suggestChange(
+  view: EditorView, controller: SuggestModeController, live: EditorState, tr: Transaction, isFormatting = false,
+): boolean {
   const sync = loroSyncPluginKey.getState(view.state);
   if (!sync || !tr.docChanged) return true;
   let real: Node = view.state.doc;
@@ -157,7 +177,7 @@ function suggestChange(view: EditorView, controller: SuggestModeController, live
     if (before.childCount - tail !== start + 1 || after.childCount - tail !== start + 1) break;
     const from = before.child(start);
     const to = after.child(start);
-    if (from.isTextblock || from.isLeaf || !from.sameMarkup(to)) break;
+    if (from.isTextblock || from.isLeaf || !from.sameMarkup(to) || !keepsTableShape(from, to)) break;
     const index = liveIndexes(real)[start];
     if (index === undefined) return true;
     realStart = childPos(real, realStart, index) + 1;
@@ -178,7 +198,7 @@ function suggestChange(view: EditorView, controller: SuggestModeController, live
   const last = start < beforeEnd ? indexes[beforeEnd - 1]! + 1 : first;
   const blocks = Array.from({ length: afterEnd - start }, (_, index) => after.child(start + index));
   const result = controller.applyBlockEdit((actor, id, now) =>
-    replaceBlocks(sync.doc, list, first, last, blocks, actor, id, now));
+    replaceBlocks(sync.doc, list, first, last, blocks, actor, id, now, isFormatting));
   if (!result) return true;
 
   const next = view.state.doc;
@@ -220,6 +240,26 @@ export function suggestCommand(view: EditorView, controller: SuggestModeControll
   let change: Transaction | undefined;
   if (!command(live, (tr) => { change = tr; }) || !change) return false;
   return suggestChange(view, controller, live, change);
+}
+
+/** Proposes the other state for a task, and keeps the focus on the checkbox that shows it. */
+export function suggestTaskToggle(view: EditorView, controller: SuggestModeController, pos: number): void {
+  const { doc } = view.state;
+  const task = doc.nodeAt(pos);
+  const projected = projectLive(view.state);
+  const target = projected?.mapping.mapResult(pos);
+  if (!task || !projected || !target || target.deletedAfter) return controller.rejected("pendingBlock");
+  const { live } = projected;
+  const tr = live.tr.setNodeMarkup(target.pos, undefined, { ...task.attrs, checked: !task.attrs.checked });
+  suggestChange(view, controller, live, tr.setSelection(Selection.near(tr.doc.resolve(target.pos + 1))), true);
+  if (view.state.doc === doc) return;
+  const { $from } = view.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if ($from.node(depth).type !== task.type) continue;
+    const item = view.nodeDOM($from.before(depth));
+    if (item instanceof HTMLElement) item.querySelector<HTMLElement>("input")?.focus();
+    return;
+  }
 }
 
 function listItemType(view: EditorView) {

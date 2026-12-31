@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { createFolder, deleteFolder, listFolders, updateDocMeta, updateFolder, type Folder } from "../api/client";
 import { t } from "../i18n";
 
@@ -26,6 +26,7 @@ const dialogTitle = computed(() => {
   }
 });
 const busy = ref(false);
+const loading = ref(moving);
 const error = ref("");
 const choices = computed(() => {
   const byId = new Map(folders.value.map(folder => [folder.id, folder]));
@@ -43,18 +44,18 @@ const choices = computed(() => {
 onMounted(async () => {
   dialog.value?.showModal();
   if (!moving) return;
-  busy.value = true;
   try {
     const team = "folder" in action ? action.folder.teamId : action.teamId;
     folders.value = (await listFolders(team ?? undefined)).filter(f => f.teamId === team &&
       (team || action.kind !== "Move to folder" || f.ownerId === action.ownerId));
   } catch (err) { error.value = err instanceof Error ? err.message : String(err); }
-  finally { busy.value = false; }
+  finally { loading.value = false; }
 });
 // Closing the dialog returns focus to the control that opened it. Removing it from the page does not.
 onBeforeUnmount(() => dialog.value?.close());
 async function save() {
-  if (busy.value) return;
+  if (busy.value || loading.value) return;
+  const active = document.activeElement;
   busy.value = true;
   error.value = "";
   try {
@@ -66,8 +67,13 @@ async function save() {
       case "Move to folder": await updateDocMeta(action.docId, { folderId: destination.value || null }); break;
     }
     emit("saved");
-  } catch (err) { error.value = err instanceof Error ? err.message : String(err); }
-  finally { busy.value = false; }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+    // Saving disables the buttons, which drops the focus.
+    busy.value = false;
+    await nextTick();
+    if (active instanceof HTMLElement) active.focus();
+  } finally { busy.value = false; }
 }
 </script>
 <template>
@@ -82,14 +88,15 @@ async function save() {
         </label>
         <label v-if="moving" class="folder-field">
           <span>{{ t("folder.destinationAria") }}</span>
-          <select v-model="destination" :disabled="busy">
+          <select v-model="destination" :aria-busy="loading">
             <option value="">{{ t("folder.spaceRoot") }}</option>
+            <option v-if="loading && destination" :value="destination">{{ t("common.loading") }}</option>
             <option v-for="choice in choices" :key="choice.id" :value="choice.id">{{ choice.path }}</option>
           </select>
         </label>
         <p v-if="error" class="comment-error" role="alert">{{ error }}</p>
         <footer><button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ t("common.cancel") }}</button>
-          <button class="btn btn-primary" :disabled="busy || ((action.kind === 'New folder' || action.kind === 'Rename folder') && !name.trim())">{{ action.kind === 'Delete folder' ? t('common.delete') : moving ? t('folder.move') : t('common.save') }}</button></footer>
+          <button class="btn btn-primary" :disabled="busy || loading || ((action.kind === 'New folder' || action.kind === 'Rename folder') && !name.trim())">{{ action.kind === 'Delete folder' ? t('common.delete') : moving ? t('folder.move') : t('common.save') }}</button></footer>
       </form>
     </dialog>
   </Teleport>

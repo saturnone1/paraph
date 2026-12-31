@@ -94,6 +94,16 @@ test("server API errors and WASM messages localize to Korean", () => {
     fullText: "서식: 굵게 해제 → 적용, 링크 추가 (https://a.test)",
   });
   expect(localizeSuggestionSummary("Insert 3 blocks", "multi_block").label).toBe("블록 3개 삽입");
+  for (const [text, kind, expected] of [
+    ['Indent list item: "둘"', "multi_block", '목록 항목 들여쓰기: "둘"'],
+    ['Outdent 2 list items: "둘"', "multi_block", '목록 항목 2개 내어쓰기: "둘"'],
+    ["Remove 2 list items from the list", "multi_block", "목록에서 2개 빼기"],
+    ["Indent 1 code line", "multi_block", "코드 1줄 들여쓰기"],
+    ["Outdent 3 code lines", "multi_block", "코드 3줄 내어쓰기"],
+    ['Check task: "할: 일"', "block_attr", '할 일 완료로 표시: "할: 일"'],
+    ["Uncheck task", "block_attr", "할 일 미완료로 표시"],
+    ['Delete: "전체"', "delete", '삭제: "전체"'],
+  ] as const) expect(localizeSuggestionSummary(text, kind).fullText).toBe(expected);
   expect(
     localizeSuggestionConflict(
       "This block contains another suggestion. Review it before changing the block.",

@@ -1,6 +1,6 @@
-import { CellSelection, handlePaste, isInTable, selectedRect } from "@tiptap/pm/tables";
+import { __pastedCells as pastedCells, CellSelection, handlePaste, isInTable, selectedRect, TableMap } from "@tiptap/pm/tables";
 import { Fragment, type Node, Slice } from "prosemirror-model";
-import type { Command, EditorState } from "prosemirror-state";
+import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { isPlainPaste } from "./markdown-paste";
 
@@ -45,14 +45,51 @@ function tableSlice(state: EditorState, rows: string[][]): Slice {
     schema.nodes["tableRow"]!.create(null, Array.from({ length: width }, (_, column) => cell(row, column)))))), 0, 0);
 }
 
+/** Copied cells bring their own type and alignment. Gives them those of the place they took. */
+function keepCellTypes(state: EditorState, tr: Transaction): Transaction {
+  const { nodes } = state.schema;
+  const { map, table, tableStart } = selectedRect(state);
+  const pasted = tr.doc.nodeAt(tableStart - 1);
+  if (!pasted) return tr;
+  const next = TableMap.get(pasted);
+  const { selection } = tr;
+  const hasHeader = table.firstChild?.firstChild?.type === nodes["tableHeader"];
+  const cellAt = (row: number, column: number) =>
+    row < map.height && column < map.width ? table.nodeAt(map.map[row * map.width + column]!) : null;
+  const seen = new Set<Node>();
+  // Later cells first, so that the positions of the others stay valid.
+  for (const pos of [...new Set(next.map)].sort((a, b) => b - a)) {
+    const cell = pasted.nodeAt(pos)!;
+    const { top, left } = next.findCell(pos);
+    const target = cellAt(top, left);
+    const type = target?.type ?? nodes[hasHeader && top === 0 ? "tableHeader" : "tableCell"]!;
+    const align: unknown = (target ?? cellAt(0, left))?.attrs.align ?? null;
+    // Added rows and columns repeat one empty cell, but the sync binding tells cells apart by object.
+    const isRepeated = seen.has(cell);
+    seen.add(cell);
+    if (!isRepeated && type === cell.type && align === (cell.attrs.align ?? null)) continue;
+    const content = isRepeated
+      ? Fragment.fromJSON(state.schema, cell.content.toJSON())
+      : cell.content;
+    tr.replaceWith(tableStart + pos, tableStart + pos + cell.nodeSize,
+      type.create({ ...cell.attrs, align }, content, cell.marks));
+  }
+  if (selection instanceof CellSelection) {
+    tr.setSelection(CellSelection.create(tr.doc, selection.$anchorCell.pos, selection.$headCell.pos));
+  }
+  return tr;
+}
+
 /** A command that spreads copied cells over the table that holds the selection, or null for any other paste. */
 export function tablePaste(view: EditorView, event: ClipboardEvent, slice: Slice): Command | null {
   const data = event.clipboardData;
   if (!data || data.files.length || isPlainPaste(view) || !isInTable(view.state) ||
       view.state.selection.$from.parent.type.spec.code) return null;
   const text = data.getData("text/plain");
-  const copied = slice.content.childCount === 1 && slice.content.firstChild?.type.spec.tableRole === "table";
+  // Cells copied from a table arrive as rows, and a whole table as a table.
+  const copied = slice.size > 0 && pastedCells(slice) !== null;
   if (!copied && (!text.includes("\t") || /<table\b/i.test(data.getData("text/html")))) return null;
-  return (state, dispatch) => handlePaste(
-    { state, dispatch } as unknown as EditorView, event, copied ? slice : tableSlice(state, parseTsv(text)));
+  return (state, dispatch) => handlePaste({
+    state, dispatch: (tr: Transaction) => dispatch?.(keepCellTypes(state, tr)),
+  } as unknown as EditorView, event, copied ? slice : tableSlice(state, parseTsv(text)));
 }

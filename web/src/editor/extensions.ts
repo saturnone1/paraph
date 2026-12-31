@@ -53,7 +53,7 @@ import type {
 } from "../wasm/bridge";
 
 import {
-  renderSuggestionBlock, suggestCommand, suggestionId, suggestJoin, suggestListLevel, suggestRangeEdit, suggestSplit,
+  renderSuggestionBlock, suggestCommand, suggestionId, suggestJoin, suggestListLevel, suggestRangeEdit, suggestSplit, suggestTaskToggle,
   type SuggestModeController,
 } from "./editor-suggestions";
 
@@ -224,6 +224,36 @@ function forwardUtf16Step(view: EditorView, pos: number): number {
     return 2;
   }
   return 1;
+}
+
+/** Proposes deleting the selection, the step before or after the caret, or nothing but a block boundary. */
+function suggestDelete(view: EditorView, controller: SuggestModeController, backward: boolean): boolean {
+  const { from, to, empty } = view.state.selection;
+  const direction = backward ? "backward" : "forward";
+  if (!empty) return runSuggestTextEdit(view, controller, from, to, "", direction);
+  const step = backward ? backwardUtf16Step(view, from) : forwardUtf16Step(view, from);
+  if (step === 0) return suggestJoin(view, controller, backward);
+  return runSuggestTextEdit(
+    view, controller, backward ? from - step : from, backward ? from : from + step, "", direction,
+  );
+}
+
+/** Whether a word or line deletion has text to work on. At a block edge or an image it is a plain deletion. */
+function deletesText(view: EditorView, backward: boolean): boolean {
+  const { $from, empty } = view.state.selection;
+  return empty && !!(backward ? $from.nodeBefore : $from.nodeAfter)?.isText;
+}
+
+/** Proposes deleting the word or line that the browser chose, which follows the platform and the language. */
+function suggestDeleteUnit(view: EditorView, controller: SuggestModeController, event: InputEvent): boolean {
+  const backward = !event.inputType.endsWith("Forward");
+  const [range] = event.getTargetRanges();
+  if (!deletesText(view, backward) || !range) return suggestDelete(view, controller, backward);
+  const { $from } = view.state.selection;
+  const start = Math.max($from.start(), view.posAtDOM(range.startContainer, range.startOffset));
+  const end = Math.min($from.end(), view.posAtDOM(range.endContainer, range.endOffset));
+  if (start >= end) return suggestDelete(view, controller, backward);
+  return runSuggestTextEdit(view, controller, start, end, "", backward ? "backward" : "forward");
 }
 
 function suggestEnter(view: EditorView, controller: SuggestModeController): boolean {
@@ -413,39 +443,13 @@ export function SuggestingModePlugin(
               "forward",
             );
           }
-          if (inputEvent.inputType === "deleteContentBackward") {
+          if (inputEvent.inputType === "deleteContentBackward" || inputEvent.inputType === "deleteContentForward") {
             inputEvent.preventDefault();
-            const { from, to, empty } = view.state.selection;
-            if (!empty) {
-              return runSuggestTextEdit(view, controller, from, to, "", "backward");
-            }
-            const step = backwardUtf16Step(view, from);
-            if (step === 0) return suggestJoin(view, controller, true);
-            return runSuggestTextEdit(
-              view,
-              controller,
-              from - step,
-              from,
-              "",
-              "backward",
-            );
+            return suggestDelete(view, controller, inputEvent.inputType === "deleteContentBackward");
           }
-          if (inputEvent.inputType === "deleteContentForward") {
+          if (/^delete(Word|SoftLine|HardLine)(Backward|Forward)$|^deleteEntireSoftLine$/.test(inputEvent.inputType)) {
             inputEvent.preventDefault();
-            const { from, to, empty } = view.state.selection;
-            if (!empty) {
-              return runSuggestTextEdit(view, controller, from, to, "", "forward");
-            }
-            const step = forwardUtf16Step(view, from);
-            if (step === 0) return suggestJoin(view, controller, false);
-            return runSuggestTextEdit(
-              view,
-              controller,
-              from,
-              from + step,
-              "",
-              "forward",
-            );
+            return suggestDeleteUnit(view, controller, inputEvent);
           }
           return false;
         },
@@ -468,6 +472,14 @@ export function SuggestingModePlugin(
         }
 
         const mod = event.ctrlKey || event.metaKey;
+        if ((mod || event.altKey) && (event.key === "Backspace" || event.key === "Delete")) {
+          // Without text to delete, the default keys would change blocks directly. Otherwise the browser
+          // finds the word and reports it as an input event.
+          const backward = event.key === "Backspace";
+          if (deletesText(view, backward)) return false;
+          event.preventDefault();
+          return suggestDelete(view, controller, backward);
+        }
         if (mod && !event.altKey) {
           const lower = event.key.toLowerCase();
           if (lower === "z" || lower === "y") {
@@ -497,40 +509,9 @@ export function SuggestingModePlugin(
           return false;
         }
 
-        if (event.key === "Backspace") {
+        if (event.key === "Backspace" || event.key === "Delete") {
           event.preventDefault();
-          const { from, to, empty } = view.state.selection;
-          if (!empty) {
-            return runSuggestTextEdit(view, controller, from, to, "", "backward");
-          }
-          const step = backwardUtf16Step(view, from);
-          if (step === 0) return suggestJoin(view, controller, true);
-          return runSuggestTextEdit(
-            view,
-            controller,
-            from - step,
-            from,
-            "",
-            "backward",
-          );
-        }
-
-        if (event.key === "Delete") {
-          event.preventDefault();
-          const { from, to, empty } = view.state.selection;
-          if (!empty) {
-            return runSuggestTextEdit(view, controller, from, to, "", "forward");
-          }
-          const step = forwardUtf16Step(view, from);
-          if (step === 0) return suggestJoin(view, controller, false);
-          return runSuggestTextEdit(
-            view,
-            controller,
-            from,
-            from + step,
-            "",
-            "forward",
-          );
+          return suggestDelete(view, controller, event.key === "Backspace");
         }
 
         if (event.key === "Enter") {
@@ -874,7 +855,15 @@ export function createLoroCollabExtension(
           "Shift-Mod-End": (_state, _dispatch, view) => !!view && moveToEnd(view, true),
           "Mod-z": undo,
           "Mod-y": redo,
-          "Mod-Shift-z": redo,
+          // With Caps Lock on, an unhandled Shift+Z would fall back to the binding for Z and undo.
+          "Mod-Shift-z": (state, dispatch, view) => {
+            redo(state, dispatch, view);
+            return true;
+          },
+          "Mod-Shift-Z": (state, dispatch, view) => {
+            redo(state, dispatch, view);
+            return true;
+          },
         }),
       );
       return plugins;
@@ -1210,7 +1199,32 @@ export function createParaphEditorExtensions(
           ["div", 0]];
       },
     }),
-    TaskItem.configure({
+    TaskItem.extend({
+      addNodeView() {
+        const render = this.parent?.();
+        if (!render) return null;
+        return (props) => {
+          const item = render(props);
+          const { editor, getPos } = props;
+          // The checkbox changes the document itself, which suggestion mode does not allow.
+          item.dom.addEventListener("change", (event) => {
+            const checkbox = event.target;
+            if (!(checkbox instanceof HTMLInputElement) || checkbox.closest("li") !== item.dom ||
+                !editor.isEditable || suggestController?.getMode() !== "suggesting") return;
+            event.stopPropagation();
+            // The proposal is a new item, so this one keeps its state.
+            checkbox.checked = !checkbox.checked;
+            const pos = getPos();
+            if (pos !== undefined) suggestTaskToggle(editor.view, suggestController, pos);
+          }, true);
+          return {
+            ...item,
+            // Highlighting the item changes its class. Drawing it again for that would drop the click on the checkbox.
+            ignoreMutation: (mutation) => mutation.type !== "selection" && !item.contentDOM?.contains(mutation.target),
+          };
+        };
+      },
+    }).configure({
       nested: true,
       a11y: {
         checkboxLabel: (node) =>

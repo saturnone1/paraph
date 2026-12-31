@@ -442,6 +442,9 @@ function clearAllFilters(): void {
   selectedTag.value = "";
   statusFilter.value = "all";
   void loadDocs();
+  // The button that was pressed goes away. On a touch screen the search field would open the keyboard.
+  const next = matchMedia("(pointer: coarse)").matches ? document.getElementById("main-content") : searchInputRef.value;
+  next?.focus();
 }
 
 async function handleCreateDoc(): Promise<void> {

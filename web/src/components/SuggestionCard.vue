@@ -44,6 +44,7 @@ async function reply(body: string) {
     :data-suggestion-card="id"
     :data-card-id="id"
     :data-parent-suggestion="parent?.id"
+    tabindex="-1"
     @click.stop="emit('activate', id)"
     @pointerenter="suggestions.hoveredId = id"
     @pointerleave="suggestions.hoveredId = null"
@@ -63,12 +64,15 @@ async function reply(body: string) {
         <button v-else-if="suggestions.canWithdraw(suggestion)" type="button" class="btn btn-sm suggestion-reject" @click.stop="suggestions.withdraw(id)"><X :size="14" /> {{ t("suggestions.withdraw") }}</button>
       </div>
     </header>
-    <div class="suggestion-summary" :class="{ 'format-values': suggestion.summaryText.includes('Format:') }" :title="[summary.fullText, suggestion.addedText].filter(Boolean).join('\n')">
+    <div class="suggestion-summary" :class="{ 'format-values': suggestion.summaryText.includes('Format:') }" :title="[summary.fullText, suggestion.deletedText, suggestion.addedText].filter(Boolean).join('\n')">
       <strong>{{ summary.label }}</strong>
       <span v-if="summary.deleted" class="suggestion-diff-delete">{{ summary.deleted }}</span>
       <span v-if="summary.deleted && summary.inserted" :aria-label="t('suggestions.toAria')">→</span>
       <span v-if="summary.inserted" class="suggestion-diff-insert">{{ summary.inserted }}</span>
       {{ summary.detail ? ` ${summary.detail}` : "" }}
+      <template v-if="suggestion.deletedText">
+        <br><span class="suggestion-diff-delete suggestion-added" data-testid="suggestion-deleted">{{ suggestion.deletedText }}</span>
+      </template>
       <template v-if="suggestion.addedText">
         <br><span class="suggestion-diff-insert suggestion-added" data-testid="suggestion-added">{{ suggestion.addedText }}</span>
       </template>

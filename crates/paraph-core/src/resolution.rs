@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 
@@ -47,9 +48,12 @@ pub struct SuggestionSummary {
     pub created_at: i64,
     pub kind: SuggestionKind,
     pub summary_text: String,
-    /// What a block suggestion adds to the text it replaces. The summary only names the operation.
+    /// What a block suggestion adds to the text it replaces, unless the summary already says it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added_text: Option<String>,
+    /// What a block replacement removes from the text, unless the summary already says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflict: Option<&'static str>,
     #[serde(serialize_with = "serialize_container_id")]
@@ -210,8 +214,8 @@ struct OpenSuggestion {
     formats: BTreeSet<String>,
     old_blocks: Vec<String>,
     new_blocks: Vec<String>,
-    old_text: Vec<String>,
-    new_text: Vec<String>,
+    old_content: BlockContent,
+    new_content: BlockContent,
     conflict: Option<&'static str>,
 }
 
@@ -243,8 +247,8 @@ fn register<'a>(
             formats: BTreeSet::new(),
             old_blocks: Vec::new(),
             new_blocks: Vec::new(),
-            old_text: Vec::new(),
-            new_text: Vec::new(),
+            old_content: BlockContent::default(),
+            new_content: BlockContent::default(),
             conflict: None,
         });
     open.nodes.insert(block);
@@ -283,47 +287,181 @@ const CHANGED_TEXT: &str =
 const OVERLAP: &str =
     "Another suggestion covers this text. Review the overlapping suggestions before deleting it.";
 
-/// Lists the text of each text block in document order.
-fn collect_text(node: &LoroMap, blocks: &mut Vec<String>) {
-    let Some(children) = node_children(node) else {
-        return;
-    };
-    let mut inline = String::new();
-    for i in 0..children.len() {
-        match children.get(i) {
-            Some(ValueOrContainer::Container(Container::Text(text))) => {
-                inline.push_str(&text.to_string());
+#[derive(PartialEq, Eq)]
+struct TextBlock {
+    text: String,
+    is_code: bool,
+    /// How many list items hold the block, counted from the changed block.
+    list_depth: usize,
+}
+
+/// What the changed blocks hold, in document order.
+#[derive(Default)]
+struct BlockContent {
+    text: Vec<TextBlock>,
+    /// Images, rules, and other nodes without text.
+    atoms: Vec<String>,
+}
+
+impl BlockContent {
+    fn collect(&mut self, node: &LoroMap, list_depth: usize) {
+        let kind = read_node_name(node).unwrap_or_default();
+        let list_depth = list_depth + usize::from(matches!(kind.as_str(), "listItem" | "taskItem"));
+        let is_text = matches!(kind.as_str(), "paragraph" | "heading" | "codeBlock");
+        if matches!(
+            kind.as_str(),
+            "image" | "horizontalRule" | "footnoteReference"
+        ) {
+            self.atoms.push(block_format(node));
+        }
+        let mut text = String::new();
+        let children = node_children(node);
+        for child in (0..children.as_ref().map_or(0, LoroList::len))
+            .filter_map(|i| children.as_ref().and_then(|children| children.get(i)))
+        {
+            match child {
+                ValueOrContainer::Container(Container::Text(run)) => {
+                    text.push_str(&run.to_string());
+                }
+                ValueOrContainer::Container(Container::Map(child)) => {
+                    self.collect(&child, list_depth);
+                }
+                _ => {}
             }
-            Some(ValueOrContainer::Container(Container::Map(child))) => {
-                collect_text(&child, blocks);
-            }
-            _ => {}
+        }
+        if is_text {
+            self.text.push(TextBlock {
+                text,
+                is_code: kind == "codeBlock",
+                list_depth,
+            });
         }
     }
-    if !inline.is_empty() {
-        blocks.push(inline);
+
+    fn joined(&self, separator: &str) -> Vec<char> {
+        let lines: Vec<_> = self
+            .text
+            .iter()
+            .map(|block| block.text.as_str())
+            .filter(|text| !text.is_empty())
+            .collect();
+        lines.join(separator).chars().collect()
+    }
+
+    fn has_same_text(&self, other: &Self) -> bool {
+        self.atoms == other.atoms
+            && self.text.len() == other.text.len()
+            && self
+                .text
+                .iter()
+                .zip(&other.text)
+                .all(|(a, b)| a.text == b.text)
     }
 }
 
-/// The part of `new` between the start and the end that it shares with `old`.
-fn added_text(old: &[String], new: &[String]) -> Option<String> {
-    let old: Vec<char> = old.join("\n").chars().collect();
-    let new: Vec<char> = new.join("\n").chars().collect();
-    let shared = old.len().min(new.len());
-    let start = (0..shared).take_while(|&i| old[i] == new[i]).count();
-    let end = (1..=shared - start)
-        .take_while(|&i| old[old.len() - i] == new[new.len() - i])
-        .count();
-    let added: String = new[start..new.len() - end].iter().collect();
-    let added = added.trim();
-    let mut preview: String = added.chars().take(ADDED_TEXT_LIMIT).collect();
-    if preview.len() < added.len() {
+fn preview(text: &str) -> Option<String> {
+    let text = text.trim();
+    let mut preview: String = text.chars().take(PREVIEW_LIMIT).collect();
+    if preview.len() < text.len() {
         preview.push('…');
     }
     (!preview.is_empty()).then_some(preview)
 }
 
-const ADDED_TEXT_LIMIT: usize = 200;
+/// The deleted and the added text, without the start and the end that both sides share.
+fn changed_text(
+    old: &BlockContent,
+    new: &BlockContent,
+    separator: &str,
+) -> (Option<String>, Option<String>) {
+    let (old, new) = (old.joined(separator), new.joined(separator));
+    let shared = old.len().min(new.len());
+    let start = (0..shared).take_while(|&i| old[i] == new[i]).count();
+    let end = (1..=shared - start)
+        .take_while(|&i| old[old.len() - i] == new[new.len() - i])
+        .count();
+    let part = |text: &[char]| preview(&text[start..text.len() - end].iter().collect::<String>());
+    (part(&old), part(&new))
+}
+
+/// Names a replacement that only moves list items to another level.
+fn list_level_change(old: &BlockContent, new: &BlockContent) -> Option<String> {
+    if !old.has_same_text(new) {
+        return None;
+    }
+    let moved: Vec<_> = old
+        .text
+        .iter()
+        .zip(&new.text)
+        .filter(|(old, new)| old.list_depth != new.list_depth)
+        .collect();
+    if moved.is_empty() || moved.iter().any(|(old, _)| old.list_depth == 0) {
+        return None;
+    }
+    let count = moved.len();
+    let action = if moved
+        .iter()
+        .all(|(old, new)| new.list_depth > old.list_depth)
+    {
+        "Indent"
+    } else if moved.iter().all(|(_, new)| new.list_depth == 0) {
+        "Remove"
+    } else if moved
+        .iter()
+        .all(|(old, new)| new.list_depth < old.list_depth)
+    {
+        "Outdent"
+    } else {
+        return None;
+    };
+    let mut summary = if count == 1 {
+        format!("{action} list item")
+    } else {
+        format!("{action} {count} list items")
+    };
+    if action == "Remove" {
+        summary.push_str(" from the list");
+    }
+    if let Some(text) = moved.iter().find_map(|(old, _)| preview(&old.text)) {
+        summary.push_str(&format!(": {text:?}"));
+    }
+    Some(summary)
+}
+
+/// Names a replacement that only changes the space at the start of code lines.
+fn code_indent_change(old: &BlockContent, new: &BlockContent) -> Option<String> {
+    let ([old], [new]) = (old.text.as_slice(), new.text.as_slice()) else {
+        return None;
+    };
+    if !old.is_code || !new.is_code || old.text.split('\n').count() != new.text.split('\n').count()
+    {
+        return None;
+    }
+    let (mut deeper, mut shallower) = (0, 0);
+    for (old, new) in old.text.split('\n').zip(new.text.split('\n')) {
+        if old.trim_start() != new.trim_start() {
+            return None;
+        }
+        match new.len().cmp(&old.len()) {
+            Ordering::Greater => deeper += 1,
+            Ordering::Less => shallower += 1,
+            Ordering::Equal if old != new => return None,
+            Ordering::Equal => {}
+        }
+    }
+    let (action, count) = match (deeper, shallower) {
+        (0, 0) => return None,
+        (count, 0) => ("Indent", count),
+        (0, count) => ("Outdent", count),
+        _ => return None,
+    };
+    Some(format!(
+        "{action} {count} code line{}",
+        if count == 1 { "" } else { "s" }
+    ))
+}
+
+const PREVIEW_LIMIT: usize = 200;
 
 fn block_conflict(node: &LoroMap, op: BlockOp, meta: &LoroValue) -> Option<&'static str> {
     if op.is_insertion() {
@@ -362,14 +500,12 @@ fn collect_node(
                             ])
                             .to_string(),
                         );
-                        collect_text(
-                            node,
-                            if op.is_insertion() {
-                                &mut open.new_text
-                            } else {
-                                &mut open.old_text
-                            },
-                        );
+                        let content = if op.is_insertion() {
+                            &mut open.new_content
+                        } else {
+                            &mut open.old_content
+                        };
+                        content.collect(node, 0);
                     }
                     if op == BlockOp::Attr {
                         open.old_blocks.push(block_format(node));
@@ -543,7 +679,38 @@ pub(crate) fn foreign_suggestion_id(
 }
 
 impl OpenSuggestion {
-    fn description(&self) -> (SuggestionKind, String, usize) {
+    /// Says what a replacement does when that is simpler than replacing blocks.
+    fn replacement_summary(&self) -> Option<(SuggestionKind, String)> {
+        let (old, new) = (&self.old_content, &self.new_content);
+        if let Some(summary) = list_level_change(old, new).or_else(|| code_indent_change(old, new))
+        {
+            return Some((SuggestionKind::MultiBlock, summary));
+        }
+        // Deleting everything leaves an empty paragraph.
+        let is_emptied = new.atoms.is_empty() && new.text.len() == 1 && new.text[0].text.is_empty();
+        if is_emptied && old.atoms.is_empty() {
+            let text = preview(&old.joined("\n").iter().collect::<String>())?;
+            return Some((SuggestionKind::Delete, format!("Delete: {text:?}")));
+        }
+        None
+    }
+
+    /// Names the change when a task is only marked as done or not done.
+    fn task_summary(&self) -> Option<String> {
+        let action = match (self.old_blocks.as_slice(), self.new_blocks.as_slice()) {
+            ([old], [new]) if old == "Unchecked" && new == "Checked" => "Check task",
+            ([old], [new]) if old == "Checked" && new == "Unchecked" => "Uncheck task",
+            _ => return None,
+        };
+        let text = self.new_content.text.first()?;
+        Some(match preview(&text.text) {
+            Some(text) => format!("{action}: {text:?}"),
+            None => action.to_owned(),
+        })
+    }
+
+    /// The kind, the summary, the number of blocks, and whether the summary already covers the text.
+    fn description(&self) -> (SuggestionKind, String, usize, bool) {
         use SuggestionKind::*;
         let inserts = self.block_ops.iter().filter(|op| op.is_insertion()).count();
         let sources = self.block_ops.len() - inserts;
@@ -552,12 +719,15 @@ impl OpenSuggestion {
         } else {
             0
         });
+        let mut is_explained = false;
         let (kind, summary) = if self.block_ops.contains(&BlockOp::Split) {
             (BlockSplit, "Split paragraph".to_owned())
         } else if self.block_ops.contains(&BlockOp::Join) {
             (BlockJoin, "Join blocks".to_owned())
         } else if self.block_ops.contains(&BlockOp::Attr) {
-            let summary = if self.new_blocks.is_empty() {
+            let summary = if let Some(summary) = self.task_summary() {
+                summary
+            } else if self.new_blocks.is_empty() {
                 "Change block formatting".to_owned()
             } else {
                 format!(
@@ -568,7 +738,9 @@ impl OpenSuggestion {
             };
             (BlockAttr, summary)
         } else if sources > 0 && inserts > 0 {
-            (MultiBlock, format!("Replace {count} blocks"))
+            let replacement = self.replacement_summary();
+            is_explained = replacement.is_some();
+            replacement.unwrap_or_else(|| (MultiBlock, format!("Replace {count} blocks")))
         } else if inserts > 0 {
             (
                 if count == 1 { BlockInsert } else { MultiBlock },
@@ -609,7 +781,7 @@ impl OpenSuggestion {
                 format!("{summary} · Format: {changes}")
             }
         };
-        (kind, summary, count)
+        (kind, summary, count, is_explained)
     }
 }
 
@@ -656,7 +828,7 @@ pub fn extract_open_suggestions(doc: &LoroDoc) -> Result<Vec<SuggestionSummary>,
         .into_iter()
         .flatten()
         .map(|(id, open)| {
-            let (kind, summary_text, block_count) = open.description();
+            let (kind, summary_text, block_count, is_explained) = open.description();
             let created_at = match &open.meta {
                 LoroValue::Map(attrs) => match attrs.get("createdAt") {
                     Some(LoroValue::I64(time)) => *time,
@@ -664,6 +836,17 @@ pub fn extract_open_suggestions(doc: &LoroDoc) -> Result<Vec<SuggestionSummary>,
                     _ => 0,
                 },
                 _ => 0,
+            };
+            let (deleted_text, added_text) = if is_explained {
+                (None, None)
+            } else {
+                // Joining removes the line break itself, which is not a change to the text.
+                let separator = if kind == SuggestionKind::BlockJoin {
+                    ""
+                } else {
+                    "\n"
+                };
+                changed_text(&open.old_content, &open.new_content, separator)
             };
             SuggestionSummary {
                 id: id.clone(),
@@ -678,7 +861,8 @@ pub fn extract_open_suggestions(doc: &LoroDoc) -> Result<Vec<SuggestionSummary>,
                 created_at,
                 kind,
                 summary_text,
-                added_text: added_text(&open.old_text, &open.new_text),
+                added_text,
+                deleted_text,
                 conflict: open.conflict,
                 anchor_container_id: open.anchor.clone(),
                 block_count,
@@ -1216,4 +1400,204 @@ pub fn resolve_reviewed_suggestions(
             reason: "Review the updated suggestion.".into(),
         }));
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        build_suggest_replace_blocks, import_prosemirror_json, validate_suggest_update, Role,
+        VerifiedActor,
+    };
+    use loro::ExportMode;
+    use serde_json::{json, Value};
+
+    fn paragraph(text: &str) -> Value {
+        json!({"type": "paragraph", "content": if text.is_empty() {
+            json!([])
+        } else {
+            json!([{"type": "text", "text": text}])
+        }})
+    }
+
+    fn list(kind: &str, items: &[Value]) -> Value {
+        json!({"type": kind, "content": items})
+    }
+
+    fn item(content: &[Value]) -> Value {
+        json!({"type": "listItem", "content": content})
+    }
+
+    fn code(text: &str) -> Value {
+        json!({"type": "codeBlock", "content": [{"type": "text", "text": text}]})
+    }
+
+    /// Proposes `after` for the only block, or for all items of the only list, as a reviewer would.
+    fn propose(before: &Value, after: &[Value], in_list: bool, is_formatting: bool) -> LoroDoc {
+        let doc = LoroDoc::new();
+        let pm = json!({"type": "doc", "content": [before]});
+        import_prosemirror_json(&doc, &serde_json::to_vec(&pm).unwrap()).unwrap();
+        let proposal = doc.fork();
+        let mut blocks = node_children(&proposal.get_map(ROOT_DOC_KEY)).unwrap();
+        if in_list {
+            let Some(ValueOrContainer::Container(Container::Map(list))) = blocks.get(0) else {
+                panic!("expected a list");
+            };
+            blocks = node_children(&list).unwrap();
+        }
+        let actor = VerifiedActor {
+            actor_key: "user:bob".to_owned(),
+            display_name: "Bob".to_owned(),
+            role: Role::Suggest,
+        };
+        let range = 0..blocks.len();
+        build_suggest_replace_blocks(
+            &proposal,
+            &blocks.id(),
+            range,
+            after,
+            is_formatting,
+            &actor,
+            "sug",
+            1,
+        )
+        .unwrap();
+        let update = proposal
+            .export(ExportMode::updates(&doc.oplog_vv()))
+            .unwrap();
+        validate_suggest_update(&doc, &mut None, &update, &actor, 1_000_000).unwrap();
+        doc.import(&update).unwrap();
+        doc
+    }
+
+    #[test]
+    fn a_replacement_is_named_after_what_it_changes() {
+        let flat = [item(&[paragraph("One")]), item(&[paragraph("Two")])];
+        let nested = [item(&[
+            paragraph("One"),
+            list("bulletList", &[item(&[paragraph("Two")])]),
+        ])];
+        for (before, after, in_list, summary, deleted, added) in [
+            (
+                list("bulletList", &flat),
+                nested.to_vec(),
+                true,
+                "Indent list item: \"Two\"",
+                None,
+                None,
+            ),
+            (
+                list("bulletList", &nested),
+                flat.to_vec(),
+                true,
+                "Outdent list item: \"Two\"",
+                None,
+                None,
+            ),
+            (
+                list("bulletList", &flat),
+                vec![paragraph("One"), paragraph("Two")],
+                false,
+                "Remove 2 list items from the list: \"One\"",
+                None,
+                None,
+            ),
+            (
+                code("a\n    b"),
+                vec![code("    a\n        b")],
+                false,
+                "Indent 2 code lines",
+                None,
+                None,
+            ),
+            (
+                code("  a\nb"),
+                vec![code("a\nb")],
+                false,
+                "Outdent 1 code line",
+                None,
+                None,
+            ),
+            (
+                paragraph("Only"),
+                vec![paragraph("")],
+                false,
+                "Delete: \"Only\"",
+                None,
+                None,
+            ),
+            (
+                paragraph("Keep this text"),
+                vec![paragraph("Keep that text")],
+                false,
+                "Replace 1 blocks",
+                Some("is"),
+                Some("at"),
+            ),
+        ] {
+            let doc = propose(&before, &after, in_list, false);
+            let open = extract_open_suggestions(&doc).unwrap().remove(0);
+            assert_eq!(open.summary_text, summary);
+            assert_eq!(open.deleted_text.as_deref(), deleted, "{summary}");
+            assert_eq!(open.added_text.as_deref(), added, "{summary}");
+        }
+    }
+
+    #[test]
+    fn checking_a_task_twice_leaves_no_suggestion() {
+        let task = |checked: bool| {
+            // The editor writes out empty attributes, which the document leaves out.
+            json!({"type": "taskItem", "attrs": {"checked": checked, "suggestionBlock": null}, "content": [
+                {"type": "paragraph", "attrs": {"suggestionBlock": null}, "content": [{"type": "text", "text": "Ship"}]},
+            ]})
+        };
+        let doc = propose(&list("taskList", &[task(false)]), &[task(true)], true, true);
+        let actor = VerifiedActor {
+            actor_key: "user:bob".to_owned(),
+            display_name: "Bob".to_owned(),
+            role: Role::Suggest,
+        };
+        let blocks = node_children(&doc.get_map(ROOT_DOC_KEY)).unwrap();
+        let Some(ValueOrContainer::Container(Container::Map(tasks))) = blocks.get(0) else {
+            panic!("expected a list");
+        };
+        let items = node_children(&tasks).unwrap();
+        assert_eq!(items.len(), 2);
+        build_suggest_replace_blocks(
+            &doc,
+            &items.id(),
+            1..2,
+            &[task(false)],
+            true,
+            &actor,
+            "again",
+            2,
+        )
+        .unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(extract_open_suggestions(&doc).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_task_can_be_checked_by_suggestion() {
+        let task = |checked: bool| json!({"type": "taskItem", "attrs": {"checked": checked}, "content": [paragraph("Ship")]});
+        for checked in [true, false] {
+            let before = list("taskList", &[task(!checked)]);
+            for accept in [true, false] {
+                let doc = propose(&before, &[task(checked)], true, true);
+                let open = extract_open_suggestions(&doc).unwrap().remove(0);
+                let action = if checked { "Check" } else { "Uncheck" };
+                assert_eq!(open.summary_text, format!("{action} task: \"Ship\""));
+                assert_eq!((open.deleted_text, open.added_text), (None, None));
+                if accept {
+                    accept_suggestion(&doc, "sug").unwrap();
+                } else {
+                    reject_suggestion(&doc, "sug").unwrap();
+                }
+                let summary = crate::summarize_doc(&doc).unwrap();
+                assert_eq!(summary.task_count, 1);
+                assert_eq!(summary.checked_task_count, usize::from(checked == accept));
+            }
+        }
+    }
 }

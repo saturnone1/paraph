@@ -3,7 +3,7 @@ import AuthorAvatar from "./AuthorAvatar.vue";
 import AuthorName from "./AuthorName.vue";
 import { hapticSuccess } from "../mobile/native";
 import { Check, Pencil, Trash2 } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import {
   createComment, deleteCommentMessage, editCommentMessage, replyToComment, setCommentStatus,
   type CommentThread, type CommentMessage,
@@ -76,6 +76,7 @@ async function edit(messageId: string, body: string) {
 async function changeThread(operation: (docId: string, id: string) => Promise<CommentThread>) {
   const id = props.thread?.id;
   if (!id || busy.value) return;
+  const active = document.activeElement;
   busy.value = true;
   error.value = "";
   try {
@@ -84,6 +85,9 @@ async function changeThread(operation: (docId: string, id: string) => Promise<Co
     error.value = err instanceof Error ? err.message : t("comments.requestFailed");
   } finally {
     busy.value = false;
+    // The disabled button dropped the focus. If it is gone, the review focus moves on.
+    await nextTick();
+    if (document.activeElement === document.body && active instanceof HTMLElement && active.isConnected) active.focus();
   }
 }
 function changeStatus() {

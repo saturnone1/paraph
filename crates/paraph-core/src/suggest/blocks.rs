@@ -263,6 +263,42 @@ fn tag_inserted_content(node: &mut JsonValue, meta: &JsonValue) {
     }
 }
 
+/// Removes what a block may spell out or leave out without a difference, so that two blocks can be compared.
+fn drop_defaults(node: &mut JsonValue) {
+    let Some(node) = node.as_object_mut() else {
+        return;
+    };
+    if let Some(attrs) = node.get_mut("attrs").and_then(JsonValue::as_object_mut) {
+        attrs.retain(|_, value| !value.is_null());
+    }
+    let mut merged: Vec<JsonValue> = Vec::new();
+    for mut child in node
+        .get_mut("content")
+        .and_then(JsonValue::as_array_mut)
+        .map(std::mem::take)
+        .unwrap_or_default()
+    {
+        drop_defaults(&mut child);
+        // Text that carried a suggestion can still be stored in parts.
+        if let (Some(previous), Some(text)) = (merged.last_mut(), child["text"].as_str()) {
+            if previous.get("marks") == child.get("marks") {
+                if let Some(start) = previous["text"].as_str() {
+                    previous["text"] = format!("{start}{text}").into();
+                    continue;
+                }
+            }
+        }
+        merged.push(child);
+    }
+    node.insert("content".to_owned(), merged.into());
+    node.retain(|key, value| {
+        !matches!(key.as_str(), "attrs" | "marks" | "content")
+            || !(value.is_null()
+                || value.as_object().is_some_and(JsonMap::is_empty)
+                || value.as_array().is_some_and(Vec::is_empty))
+    });
+}
+
 /// A block as it would read with the actor's own suggestions accepted.
 fn accepted_pm(node: &LoroMap, actor: &VerifiedActor) -> Result<JsonValue, CoreError> {
     let mut value = node_to_pm(node)?;
@@ -270,21 +306,7 @@ fn accepted_pm(node: &LoroMap, actor: &VerifiedActor) -> Result<JsonValue, CoreE
         attrs.remove(SUGGESTION_BLOCK_KEY);
     }
     apply_own_suggestions(&mut value, actor, 0)?;
-    if value["attrs"].as_object().is_some_and(JsonMap::is_empty) {
-        value
-            .as_object_mut()
-            .expect("exported PM node")
-            .remove("attrs");
-    }
-    if let Some(content) = value.get_mut("content").and_then(JsonValue::as_array_mut) {
-        for text in content {
-            if text["marks"].as_array().is_some_and(Vec::is_empty) {
-                text.as_object_mut()
-                    .expect("exported PM text")
-                    .remove("marks");
-            }
-        }
-    }
+    drop_defaults(&mut value);
     Ok(value)
 }
 

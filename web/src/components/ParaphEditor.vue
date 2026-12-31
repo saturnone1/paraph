@@ -60,6 +60,7 @@ import {
   type WasmSuggestFormatOp,
 } from "../wasm/bridge";
 import { useEditorComments } from "../editor/editor-comments";
+import { useReviewFocus } from "../editor/review-focus";
 import CommentInspector from "./CommentInspector.vue";
 import CommentRail from "./CommentRail.vue";
 import { defineLazyTool } from "../utils/chunk-load";
@@ -152,6 +153,11 @@ const focusMarkdown = ref(false);
 const blockedDeepLinks = new Set<string>();
 const editorComments = useEditorComments(editorRef, editorCanvas, showRichForNavigation);
 const { comments, canComment, coarse, mobile, selection } = editorComments;
+useReviewFocus(() => {
+  // On a touch screen the editor would open the keyboard.
+  if (!coarse.value && !markdown.value && editorRef.value?.isEditable) editorRef.value.view.focus();
+  else document.getElementById("main-content")?.focus();
+});
 const shareDialogOpen = ref(false);
 const shareDialogRequested = ref(false);
 watch(shareDialogOpen, (open) => { if (open) shareDialogRequested.value = true; });

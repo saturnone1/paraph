@@ -18,6 +18,7 @@ const emit = defineEmits<{ cancel: []; change: [body: string] }>();
 const session = useDocSessionStore();
 const body = ref(props.initial ?? "");
 const input = ref<HTMLTextAreaElement | null>(null);
+const form = ref<HTMLFormElement | null>(null);
 type Target = ({ kind: "user" } & MentionTarget) | ({ kind: "team" } & MentionTeamTarget);
 const targets = ref<Target[]>([]);
 const choice = ref(0);
@@ -105,6 +106,7 @@ function report(err: unknown) {
 async function send(skipPrompt = false) {
   if (busy.value || !body.value.trim()) return;
   closeTargets();
+  const active = document.activeElement;
   busy.value = true;
   error.value = "";
   try {
@@ -131,6 +133,12 @@ async function send(skipPrompt = false) {
     report(err);
   } finally {
     busy.value = false;
+    // Sending disables the controls, which drops the focus. A sent draft goes away with this form instead.
+    void nextTick(() => {
+      if (document.activeElement !== document.body || !input.value?.isConnected || !(active instanceof HTMLElement)) return;
+      if (active.isConnected && !active.matches(":disabled")) active.focus();
+      else if (form.value?.contains(active) || !active.isConnected) input.value.focus();
+    });
   }
 }
 
@@ -179,7 +187,7 @@ onBeforeUnmount(closeTargets);
 </script>
 
 <template>
-  <form class="comment-composer" @submit.prevent="send()">
+  <form ref="form" class="comment-composer" @submit.prevent="send()">
     <div class="composer-box">
       <textarea
         ref="input"

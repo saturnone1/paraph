@@ -319,6 +319,12 @@ export function localizeSuggestionSummary(
     ? ` · 서식: ${localizeFormatChanges(text.slice(formatSplit + " · Format: ".length))}`
     : "";
 
+  const described = (label: string, text?: string): LocalizedSuggestionSummary => ({
+    label: text ? `${label}:` : label,
+    detail: `${text ?? ""}${formatSuffix}` || undefined,
+    fullText: `${label}${text ? `: ${text}` : ""}${formatSuffix}`,
+  });
+
   const replacement = /^Replace: ("(?:[^"\\]|\\.)*") -> ("(?:[^"\\]|\\.)*")$/.exec(mainPart);
   if (replacement) {
     return {
@@ -371,6 +377,18 @@ export function localizeSuggestionSummary(
     const label = "텍스트 서식 변경";
     return { label, detail: formatSuffix || undefined, fullText: `${label}${formatSuffix}` };
   }
+
+  const listMove = /^(Indent|Outdent|Remove) (?:list item|(\d+) list items)(?: from the list)?(?:: (".*"))?$/s.exec(mainPart);
+  if (listMove) {
+    const count = listMove[2] ? ` ${listMove[2]}개` : "";
+    const label = listMove[1] === "Remove" ? `목록에서${count || " 항목"} 빼기`
+      : `목록 항목${count} ${listMove[1] === "Indent" ? "들여쓰기" : "내어쓰기"}`;
+    return described(label, listMove[3]);
+  }
+  const codeMove = /^(Indent|Outdent) (\d+) code lines?$/.exec(mainPart);
+  if (codeMove) return described(`코드 ${codeMove[2]}줄 ${codeMove[1] === "Indent" ? "들여쓰기" : "내어쓰기"}`);
+  const taskState = /^(Check|Uncheck) task(?:: (".*"))?$/s.exec(mainPart);
+  if (taskState) return described(taskState[1] === "Check" ? "할 일 완료로 표시" : "할 일 미완료로 표시", taskState[2]);
 
   const blockCountOp = /^(Insert|Delete|Replace) (\d+) blocks$/.exec(mainPart);
   if (blockCountOp) {

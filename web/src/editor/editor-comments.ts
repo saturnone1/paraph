@@ -1,4 +1,6 @@
+import { CellSelection } from "@tiptap/pm/tables";
 import { NodeSelection } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
 import type { Editor } from "@tiptap/core";
 import {
   captureCommentAnchor, commentPluginKey, loroSyncPluginKey,
@@ -17,6 +19,18 @@ export interface EditorSelection {
   top: number;
   below: boolean;
   code: boolean;
+}
+
+/** The area that the selection covers. For table cells the native range holds only one of them. */
+function selectionRect(view: EditorView, native: Selection): DOMRect {
+  const rects = view.state.selection instanceof CellSelection
+    ? Array.from(view.dom.querySelectorAll(".selectedCell"), (cell) => cell.getBoundingClientRect())
+    : [];
+  if (!rects.length) return native.getRangeAt(0).getBoundingClientRect();
+  const left = Math.min(...rects.map((rect) => rect.left));
+  const top = Math.min(...rects.map((rect) => rect.top));
+  return new DOMRect(left, top,
+    Math.max(...rects.map((rect) => rect.right)) - left, Math.max(...rects.map((rect) => rect.bottom)) - top);
 }
 
 export function useEditorComments(
@@ -167,7 +181,7 @@ export function useEditorComments(
     const to = Math.max(start, end);
     if (dismissed?.from === from && dismissed.to === to) return;
     dismissed = null;
-    const rect = native.getRangeAt(0).getBoundingClientRect();
+    const rect = selectionRect(view, native);
     const viewport = canvas.value?.closest(".workspace-split")?.getBoundingClientRect();
     if (!native.toString() || (viewport && (rect.bottom < viewport.top || rect.top > viewport.bottom))) {
       selection.value = null;
