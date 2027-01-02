@@ -415,6 +415,13 @@ export const en = {
   "sidebar.closeAria": "Close documents",
   "sidebar.navAria": "Documents in this space",
   "sidebar.noDocuments": "No documents",
+  "sidebar.expand": "Open sidebar",
+  "sidebar.collapse": "Collapse sidebar",
+  "sidebar.recent": "Recent",
+  "sidebar.spaces": "Spaces",
+  "sidebar.search": "Search…",
+  "sidebar.newDocInSpace": "New document in {space}",
+  "sidebar.workspaceNavAria": "Workspace navigation",
   "backlinks.title": "Backlinks",
 
   // Command Palette

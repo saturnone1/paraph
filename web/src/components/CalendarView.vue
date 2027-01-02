@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import {
-  ArrowLeft,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
   FilePlus2,
   FileText,
-  Moon,
+  PanelLeft,
   RefreshCw,
-  Sun,
 } from "lucide-vue-next";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   ApiClientError,
   createDoc,
@@ -23,10 +21,10 @@ import { intlLocale, locale, t } from "../i18n";
 import { excerptText } from "../utils/doc-excerpt";
 import { localizeSystemName } from "../i18n/translate-server";
 import { useAuthStore } from "../stores/auth";
-import BrandLockup from "./BrandLockup.vue";
 import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
+import { useShellStore } from "../stores/shell";
 import { useTeamsStore } from "../stores/teams";
 import {
   buildJournalDraft,
@@ -46,13 +44,12 @@ import { CALENDAR_PAGE_SIZE, loadCalendarDocs, type CalendarLoad } from "../util
 import { formatRelativeTime, initialsFor, slotClass } from "../utils/presentation";
 import { preloadEditor } from "../utils/preload";
 import { teamLabel } from "../utils/teams";
-import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
-import NotificationsBell from "./NotificationsBell.vue";
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const session = useDocSessionStore();
+const shell = useShellStore();
 const teams = useTeamsStore();
 const palette = usePaletteStore();
 const opening = useOpeningStore();
@@ -439,30 +436,43 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="paraph-shell calendar-shell">
-    <header class="app-header home-header calendar-header">
+    <header class="app-header home-header calendar-header shell-topbar">
       <div class="header-left">
-        <BrandLockup to="/" />
-        <span class="crumb-sep">/</span>
+        <button
+          v-if="shell.showTopToggle"
+          type="button"
+          class="btn btn-ghost btn-icon sidebar-open-btn"
+          data-testid="btn-open-sidebar"
+          :aria-label="t('sidebar.expand')"
+          :title="t('sidebar.expand')"
+          @click="shell.toggleSidebar()"
+        >
+          <PanelLeft :size="16" />
+        </button>
         <span class="home-crumb">{{ t("common.calendar") }}</span>
       </div>
 
       <div class="header-right">
-        <RouterLink to="/" class="btn btn-ghost" data-testid="calendar-back-docs">
-          <ArrowLeft :size="14" />
-          <span>{{ t("common.documents") }}</span>
-        </RouterLink>
-        <CommandPaletteTrigger />
-        <NotificationsBell v-if="auth.authenticated || auth.devOpenAccess" />
         <button
           type="button"
           class="btn btn-ghost btn-icon"
-          data-testid="toggle-theme"
-          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
-          :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
-          @click="session.toggleTheme()"
+          :aria-label="t('common.refresh')"
+          :title="t('common.refresh')"
+          :disabled="loading"
+          @click="loadAllDocs"
         >
-          <Moon v-if="session.theme === 'light'" :size="14" />
-          <Sun v-else :size="14" />
+          <RefreshCw :size="14" />
+        </button>
+        <button
+          v-if="selectedDateKey !== todayKey"
+          type="button"
+          class="btn btn-primary"
+          data-testid="calendar-header-today-journal"
+          :disabled="creating"
+          @click="openJournalForDate(todayKey)"
+        >
+          <FilePlus2 :size="14" />
+          <span>{{ journalLabel(todayKey, t("calendar.todayJournal")) }}</span>
         </button>
       </div>
     </header>
@@ -473,29 +483,6 @@ onBeforeUnmount(() => {
           <div class="calendar-hero-title">
             <h1 class="home-title">{{ t("calendar.heading") }}</h1>
             <p class="calendar-subtitle">{{ t("calendar.matchingHint") }}</p>
-          </div>
-          <div class="calendar-hero-actions">
-            <button
-              type="button"
-              class="btn btn-ghost btn-icon"
-              :aria-label="t('common.refresh')"
-              :title="t('common.refresh')"
-              :disabled="loading"
-              @click="loadAllDocs"
-            >
-              <RefreshCw :size="14" />
-            </button>
-            <button
-              v-if="selectedDateKey !== todayKey"
-              type="button"
-              class="btn"
-              data-testid="calendar-header-today-journal"
-              :disabled="creating"
-              @click="openJournalForDate(todayKey)"
-            >
-              <FilePlus2 :size="14" />
-              <span>{{ journalLabel(todayKey, t("calendar.todayJournal")) }}</span>
-            </button>
           </div>
         </div>
 

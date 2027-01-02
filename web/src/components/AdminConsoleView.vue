@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Moon, Sun } from "lucide-vue-next";
+import { PanelLeft } from "lucide-vue-next";
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -7,16 +7,17 @@ import { fetchAdminOverview, type AdminOverview } from "../api/client";
 import { intlLocale, locale, t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
+import { useShellStore } from "../stores/shell";
 import AdminAuditLogs from "./AdminAuditLogs.vue";
 import AdminTeams from "./AdminTeams.vue";
 import AdminTokens from "./AdminTokens.vue";
 import AdminUsers from "./AdminUsers.vue";
 import AdminWebhooks from "./AdminWebhooks.vue";
-import BrandLockup from "./BrandLockup.vue";
 import CornerBrandFooter from "./CornerBrandFooter.vue";
 
 const auth = useAuthStore();
 const session = useDocSessionStore();
+const shell = useShellStore();
 const router = useRouter();
 const activeTab = ref("overview");
 const overview = ref<AdminOverview>();
@@ -69,21 +70,22 @@ watch([() => auth.user?.isInstanceAdmin, activeTab], async ([isAdmin, tab], _, o
 
 <template>
   <div class="paraph-shell admin-shell">
-    <header class="app-header home-header">
+    <header class="app-header home-header shell-topbar">
       <div class="header-left">
-        <BrandLockup to="/" />
-        <span class="crumb-sep">/</span>
+        <button
+          v-if="shell.showTopToggle"
+          type="button"
+          class="btn btn-ghost btn-icon sidebar-open-btn"
+          data-testid="btn-open-sidebar"
+          :aria-label="t('sidebar.expand')"
+          :title="t('sidebar.expand')"
+          @click="shell.toggleSidebar()"
+        >
+          <PanelLeft :size="16" />
+        </button>
         <span class="home-crumb">{{ t("common.admin") }}</span>
       </div>
-      <div class="header-right">
-        <RouterLink to="/" class="btn btn-ghost"><ArrowLeft :size="14" /> {{ t("common.documents") }}</RouterLink>
-        <button type="button" class="btn btn-ghost btn-icon"
-          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
-          @click="session.toggleTheme()">
-          <Moon v-if="session.theme === 'light'" :size="14" />
-          <Sun v-else :size="14" />
-        </button>
-      </div>
+      <div class="header-right" />
     </header>
     <main id="main-content" tabindex="-1" class="admin-wrap">
       <h1 class="home-title">{{ t("admin.consoleTitle") }}</h1>

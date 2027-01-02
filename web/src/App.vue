@@ -2,8 +2,10 @@
 import { RouterView, useRoute } from "vue-router";
 import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
 import OpeningDocument from "./components/OpeningDocument.vue";
+import AppSidebar from "./components/AppSidebar.vue";
 import { useOpeningStore } from "./stores/opening";
 import { usePaletteStore } from "./stores/palette";
+import { useShellStore } from "./stores/shell";
 import { preloadPalette } from "./utils/preload";
 import { chunkLoadFailure, defineLazyTool } from "./utils/chunk-load";
 import { useAuthStore } from "./stores/auth";
@@ -53,7 +55,12 @@ watch(() => auth.demo, (demo, _, onCleanup) => {
 
 const palette = usePaletteStore();
 const opening = useOpeningStore();
+const shell = useShellStore();
 const route = useRoute();
+const SHELL_ROUTES = new Set(["home", "document", "calendar", "admin", "api-tokens"]);
+const showAppShell = computed(
+  () => SHELL_ROUTES.has(String(route.name ?? "")) && (auth.authenticated || auth.devOpenAccess),
+);
 const paletteRequested = ref(false);
 const templatePickerOpen = computed({
   get: () => palette.templatePicker !== undefined,
@@ -122,7 +129,26 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
     }) }}
     <a href="https://paraph.page">Calliope</a>
   </aside>
-  <RouterView />
+  <div
+    v-if="showAppShell"
+    class="app-layout"
+    :class="{
+      'sidebar-collapsed': !shell.isMobile && !shell.sidebarOpen,
+      'mobile-drawer-open': shell.isMobile && shell.mobileDrawerOpen,
+    }"
+  >
+    <div
+      v-if="shell.isMobile && shell.mobileDrawerOpen"
+      class="app-sidebar-scrim"
+      aria-hidden="true"
+      @click="shell.closeMobileDrawer()"
+    />
+    <AppSidebar />
+    <div class="app-main">
+      <RouterView />
+    </div>
+  </div>
+  <RouterView v-else />
   <OpeningDocument v-if="opening.active" />
   <section v-if="palette.open && palette.waiting" class="sr-only" :aria-label="t('palette.title')">
     <input ref="paletteField" :aria-label="t('palette.searchAria')" autocomplete="off" :readonly="palette.enterPressed"
@@ -143,7 +169,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", shortcut));
 
 <style>
 #app:has(.demo-banner) { display: flex; flex-direction: column; }
-#app:has(.demo-banner) > .paraph-shell { flex: 1; min-height: 0; }
+#app:has(.demo-banner) > .paraph-shell,
+#app:has(.demo-banner) > .app-layout { flex: 1; min-height: 0; }
 .demo-banner { padding: 3px 12px; text-align: center; background: var(--bg-page); color: var(--ink-secondary); border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
 .demo-banner a { color: inherit; }
 @media print { .demo-banner { display: none; } }
