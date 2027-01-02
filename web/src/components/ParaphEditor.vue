@@ -1235,7 +1235,7 @@ const unregisterPalette = palette.registerActions(() => {
     actions.push({ id: "viewing", label: t("palette.switchViewing"), icon: Eye, run: () => handleSelectMode("viewing") });
   }
   actions.push({
-    id: "surface", label: t("palette.toggleRichMarkdown"), icon: CodeXml,
+    id: "surface", label: t("palette.toggleRichMarkdown"), icon: CodeXml, detail: "⇧⌘M",
     run: () => { selectSurface(!markdown.value, true); },
   });
   if (suggestions.canReview && suggestions.openSuggestions.length > 0) {
@@ -1259,7 +1259,7 @@ const unregisterPalette = palette.registerActions(() => {
         run: () => { approvals.open = true; },
       });
     }
-    if (session.canManageSharing) actions.push({ id: "share", label: t("palette.openShare"), icon: Share2, run: handleOpenShare });
+    if (session.canManageSharing) actions.push({ id: "share", label: t("palette.openShare"), icon: Share2, detail: "⇧⌘S", run: handleOpenShare });
   }
   return actions;
 });

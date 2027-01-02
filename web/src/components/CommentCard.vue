@@ -2,7 +2,7 @@
 import AuthorAvatar from "./AuthorAvatar.vue";
 import AuthorName from "./AuthorName.vue";
 import { hapticSuccess } from "../mobile/native";
-import { Check, Pencil, Trash2 } from "lucide-vue-next";
+import { Bot, Check, Pencil, Trash2 } from "lucide-vue-next";
 import { computed, nextTick, ref } from "vue";
 import {
   createComment, deleteCommentMessage, editCommentMessage, replyToComment, setCommentStatus,
@@ -105,10 +105,13 @@ function changeStatus() {
     class="m-card comment-card"
     :class="{ 'comment-card-focused': focused, 'comment-card-draft': !thread, 'resolved-card': thread?.status === 'resolved' }"
     :data-card-id="thread?.id ?? DRAFT_COMMENT_ID"
+    :data-status="thread?.status ?? 'draft'"
     data-testid="comment-card"
     @click="emit('activate')"
     tabindex="0"
     @focus.self="emit('activate')"
+    @keydown.enter.self.prevent="emit('activate')"
+    @keydown.space.self.prevent="emit('activate')"
   >
     <slot name="header" :change-status="changeStatus" :busy="busy" />
     <template v-if="thread">
@@ -124,6 +127,7 @@ function changeStatus() {
             <div class="m-author">
               <AuthorAvatar aria-hidden="true" class="avatar-sm" :class="authorClass(message)" :name="message.displayName" :agent="!!message.authorTokenId" />
               <AuthorName class="m-author-name" :name="message.displayName" :agent="!!message.authorTokenId" />
+              <span v-if="message.authorTokenId" class="badge agent-badge"><Bot :size="10" aria-hidden="true" />{{ t("common.agent") }}</span>
               <time class="m-time" :datetime="message.createdAt">· {{ formatRelativeTime(message.createdAt, true) }}</time>
             </div>
             <button
@@ -184,7 +188,7 @@ function changeStatus() {
         @click.stop="emit('activate')"
       ><span>{{ t("comments.replyOrMention") }}</span><span>{{ t("comments.focusThread") }}</span></button>
       <div v-if="thread.status === 'resolved'" class="resolved-meta">
-        <span>{{ t("comments.resolved") }}<time v-if="thread.resolvedAt" :datetime="thread.resolvedAt"> · {{ formatRelativeTime(thread.resolvedAt) }}</time></span>
+        <span class="resolved-label"><Check :size="12" aria-hidden="true" />{{ t("comments.resolved") }}<time v-if="thread.resolvedAt" :datetime="thread.resolvedAt"> · {{ formatRelativeTime(thread.resolvedAt) }}</time></span>
         <button
           v-if="canComment"
           type="button"

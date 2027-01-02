@@ -2,7 +2,7 @@
 import AuthorAvatar from "./AuthorAvatar.vue";
 import { isAgentActor } from "../utils/presentation";
 import { initialsFor, slotClass } from "../utils/presentation";
-import { FolderInput, FolderTree, Clock3, Ellipsis, MessageSquare, LogOut, Moon, PanelLeft, Share2, ShieldCheck, Sun, Wifi, WifiOff } from "lucide-vue-next";
+import { FolderInput, FolderTree, Clock3, Ellipsis, KeyRound, MessageSquare, LogOut, Moon, PanelLeft, Share2, ShieldCheck, Sun, Wifi, WifiOff } from "lucide-vue-next";
 import { PopoverContent, PopoverRoot, PopoverTrigger } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -287,6 +287,19 @@ const statusLabel = computed(() => {
             <Wifi v-else :size="14" />
             <span v-if="useUtilityMenu">{{ session.simulateOffline ? t("editor.reconnectSync") : t("editor.simulateOfflineShort") }}</span>
           </button>
+
+          <RouterLink
+            v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)"
+            :to="{ name: 'api-tokens' }"
+            class="btn btn-ghost btn-icon header-action header-api-mcp"
+            :aria-label="useUtilityMenu ? undefined : t('common.apiMcp')"
+            :title="t('common.apiMcp')"
+            data-testid="header-api-mcp"
+            @click="utilitiesOpen = false"
+          >
+            <KeyRound :size="15" />
+            <span v-if="useUtilityMenu">{{ t("common.apiMcp") }}</span>
+          </RouterLink>
 
           <button
             type="button"

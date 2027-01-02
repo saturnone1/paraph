@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AuthorAvatar from "./AuthorAvatar.vue";
 import AuthorName from "./AuthorName.vue";
-import { Check, X } from "lucide-vue-next";
+import { AlertTriangle, Bot, Check, MessageSquare, X } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import type { WasmSuggestionSummary } from "loro-prosemirror";
 import { createComment, replyToComment } from "../api/client";
@@ -27,6 +27,8 @@ const parent = computed(() => suggestions.byId.get(props.suggestion.parentId ?? 
 const threads = computed(() => [...comments.threads.values()].filter((thread) => thread.suggestionId === id.value));
 const summary = computed(() => localizeSuggestionSummary(props.suggestion.summaryText, props.suggestion.kind));
 const conflict = computed(() => localizeSuggestionConflict(props.suggestion.conflict));
+const isAgent = computed(() => isAgentActor(props.suggestion.authorId));
+const kindLabel = computed(() => summary.value.label.replace(/[:：]\s*$/, ""));
 
 async function reply(body: string) {
   const thread = threads.value.find((item) => item.status === "open");
@@ -44,28 +46,25 @@ async function reply(body: string) {
     :data-suggestion-card="id"
     :data-card-id="id"
     :data-parent-suggestion="parent?.id"
-    tabindex="-1"
+    tabindex="0"
     @click.stop="emit('activate', id)"
+    @keydown.enter.self.prevent="emit('activate', id)"
+    @keydown.space.self.prevent="emit('activate', id)"
     @pointerenter="suggestions.hoveredId = id"
     @pointerleave="suggestions.hoveredId = null"
   >
     <div v-if="parent" class="nested-suggestion-label">↳ {{ t("suggestions.nestedEditPrefix") }}<AuthorName :name="parent.authorName" :agent="isAgentActor(parent.authorId)" />{{ t("suggestions.nestedEditSuffix") }}</div>
-    <header class="m-card-head">
+    <header class="m-card-head suggestion-card-head">
       <div class="m-author">
-        <AuthorAvatar aria-hidden="true" class="avatar-sm" :class="suggestions.authorSlot(suggestion.authorId)" :name="suggestion.authorName" :agent="isAgentActor(suggestion.authorId)" />
-        <AuthorName class="m-author-name" :name="suggestion.authorName" :agent="isAgentActor(suggestion.authorId)" />
+        <AuthorAvatar aria-hidden="true" class="avatar-sm" :class="suggestions.authorSlot(suggestion.authorId)" :name="suggestion.authorName" :agent="isAgent" />
+        <AuthorName class="m-author-name" :name="suggestion.authorName" :agent="isAgent" />
+        <span v-if="isAgent" class="badge agent-badge"><Bot :size="10" aria-hidden="true" />{{ t("common.agent") }}</span>
         <time class="m-time">· {{ formatRelativeTime(new Date(suggestion.createdAt).toString(), true) }}</time>
       </div>
-      <div v-if="!mobile" class="suggestion-card-actions">
-        <template v-if="suggestions.canReview">
-          <button type="button" class="btn btn-icon btn-sm suggestion-accept" :aria-label="t('suggestions.acceptAria')" :title="t('suggestions.accept')" @click.stop="suggestions.accept(id)"><Check :size="14" /></button>
-          <button type="button" class="btn btn-icon btn-sm suggestion-reject" :aria-label="t('suggestions.rejectAria')" :title="t('suggestions.reject')" @click.stop="suggestions.reject(id)"><X :size="14" /></button>
-        </template>
-        <button v-else-if="suggestions.canWithdraw(suggestion)" type="button" class="btn btn-sm suggestion-reject" @click.stop="suggestions.withdraw(id)"><X :size="14" /> {{ t("suggestions.withdraw") }}</button>
-      </div>
+      <span v-if="kindLabel" class="badge suggestion-kind-badge">{{ kindLabel }}</span>
     </header>
     <div class="suggestion-summary" :class="{ 'format-values': suggestion.summaryText.includes('Format:') }" :title="[summary.fullText, suggestion.deletedText, suggestion.addedText].filter(Boolean).join('\n')">
-      <strong>{{ summary.label }}</strong>
+      <strong v-if="!kindLabel">{{ summary.label }}</strong>
       <span v-if="summary.deleted" class="suggestion-diff-delete">{{ summary.deleted }}</span>
       <span v-if="summary.deleted && summary.inserted" :aria-label="t('suggestions.toAria')">→</span>
       <span v-if="summary.inserted" class="suggestion-diff-insert">{{ summary.inserted }}</span>
@@ -77,7 +76,17 @@ async function reply(body: string) {
         <br><span class="suggestion-diff-insert suggestion-added" data-testid="suggestion-added">{{ suggestion.addedText }}</span>
       </template>
     </div>
-    <p v-if="conflict" role="status">{{ conflict }}</p>
+    <p v-if="conflict" class="suggestion-conflict" role="status"><AlertTriangle :size="13" aria-hidden="true" /><span>{{ conflict }}</span></p>
+    <div v-if="!mobile && (suggestions.canReview || suggestions.canWithdraw(suggestion) || (canComment && !replying))" class="suggestion-card-footer">
+      <div v-if="suggestions.canReview || suggestions.canWithdraw(suggestion)" class="suggestion-card-actions">
+        <template v-if="suggestions.canReview">
+          <button type="button" class="btn btn-sm suggestion-accept" :aria-label="t('suggestions.acceptAria')" :title="t('suggestions.accept')" @click.stop="suggestions.accept(id)"><Check :size="13" /><span class="suggestion-action-label">{{ t("suggestions.accept") }}</span></button>
+          <button type="button" class="btn btn-sm suggestion-reject" :aria-label="t('suggestions.rejectAria')" :title="t('suggestions.reject')" @click.stop="suggestions.reject(id)"><X :size="13" /><span class="suggestion-action-label">{{ t("suggestions.reject") }}</span></button>
+        </template>
+        <button v-else-if="suggestions.canWithdraw(suggestion)" type="button" class="btn btn-sm suggestion-reject" @click.stop="suggestions.withdraw(id)"><X :size="13" /> {{ t("suggestions.withdraw") }}</button>
+      </div>
+      <button v-if="canComment && !replying" class="btn btn-ghost btn-sm suggestion-reply" type="button" @click.stop="replying = true"><MessageSquare :size="12" aria-hidden="true" />{{ t("comments.reply") }}</button>
+    </div>
     <div v-if="mobile" class="suggestion-card-actions">
       <template v-if="suggestions.canReview">
         <button type="button" class="btn suggestion-reject" :aria-label="t('suggestions.rejectAria')" @click.stop="suggestions.reject(id)"><X :size="15" /> {{ t("suggestions.reject") }}</button>
@@ -93,7 +102,7 @@ async function reply(body: string) {
     </div>
     <template v-if="canComment">
       <CommentComposer v-if="replying" :label="t('suggestions.replyToSuggestion')" :action="t('comments.reply')" is-reply autofocus :submit="reply" @cancel="replying = false" />
-      <button v-else class="btn btn-ghost btn-sm suggestion-reply" type="button" @click="replying = true">{{ t("comments.reply") }}</button>
+      <button v-else-if="mobile" class="btn btn-ghost btn-sm suggestion-reply" type="button" @click.stop="replying = true"><MessageSquare :size="12" aria-hidden="true" />{{ t("comments.reply") }}</button>
     </template>
     <div v-if="!mobile && children.length" class="nested-suggestions">
       <SuggestionCard v-for="child in children" :key="child.id" :suggestion="child" :can-comment="canComment" @activate="emit('activate', $event)" />
