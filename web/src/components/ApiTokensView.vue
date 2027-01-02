@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { teamLabel } from "../utils/teams";
-import { ArrowLeft, Bot, Check, Moon, ShieldCheck, Sun } from "lucide-vue-next";
+import { Bot, Check, PanelLeft, ShieldCheck } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -17,11 +17,13 @@ import { useApiTokenList } from "../composables/useApiTokenList";
 import { locale, roleLabel, t } from "../i18n";
 import { useAuthStore } from "../stores/auth";
 import { useDocSessionStore } from "../stores/session";
+import { useShellStore } from "../stores/shell";
 import ApiTokenCopyButton from "./ApiTokenCopyButton.vue";
 import ApiTokenTable from "./ApiTokenTable.vue";
 
 const auth = useAuthStore();
 const session = useDocSessionStore();
+const shell = useShellStore();
 const router = useRouter();
 const { list, loading, error, refresh } = useApiTokenList(listApiTokens);
 
@@ -210,27 +212,22 @@ const setupSnippets = computed(() => {
 
 <template>
   <div class="paraph-shell">
-    <header class="app-header home-header">
+    <header class="app-header home-header shell-topbar">
       <div class="header-left">
-        <span class="brand-lockup">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </span>
-        <span class="crumb-sep">/</span>
+        <button
+          v-if="shell.showTopToggle"
+          type="button"
+          class="btn btn-ghost btn-icon sidebar-open-btn"
+          data-testid="btn-open-sidebar"
+          :aria-label="t('sidebar.expand')"
+          :title="t('sidebar.expand')"
+          @click="shell.toggleSidebar()"
+        >
+          <PanelLeft :size="16" />
+        </button>
         <span class="home-crumb">{{ t("common.apiMcp") }}</span>
       </div>
-      <div class="header-right">
-        <RouterLink to="/" class="btn btn-ghost"><ArrowLeft :size="14" /> {{ t("common.documents") }}</RouterLink>
-        <button
-          type="button"
-          class="btn btn-ghost btn-icon"
-          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
-          @click="session.toggleTheme()"
-        >
-          <Moon v-if="session.theme === 'light'" :size="14" />
-          <Sun v-else :size="14" />
-        </button>
-      </div>
+      <div class="header-right" />
     </header>
 
     <div class="token-page-scroll">

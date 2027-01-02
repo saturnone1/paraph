@@ -416,6 +416,13 @@ export const ko: Record<MessageKey, string> = {
   "sidebar.closeAria": "문서 목록 닫기",
   "sidebar.navAria": "이 공간의 문서",
   "sidebar.noDocuments": "문서 없음",
+  "sidebar.expand": "사이드바 열기",
+  "sidebar.collapse": "사이드바 접기",
+  "sidebar.recent": "최근 문서",
+  "sidebar.spaces": "스페이스",
+  "sidebar.search": "검색…",
+  "sidebar.newDocInSpace": "{space}에 새 문서",
+  "sidebar.workspaceNavAria": "워크스페이스 탐색",
   "backlinks.title": "백링크",
 
   // Command Palette

@@ -2,18 +2,14 @@
 import { isNativeMobile } from "../mobile/native";
 import { formatRelativeTime, initialsFor, slotClass } from "../utils/presentation";
 import {
-  CalendarDays,
   ChevronRight, Folder as FolderIcon, FolderInput, FolderPlus,
   FileText,
-  KeyRound,
-  LogOut,
-  Moon,
+  PanelLeft,
   Pencil,
   LayoutTemplate,
   Plus,
   RotateCcw,
   Search,
-  Sun,
   Tag,
   Trash2,
   Upload,
@@ -26,7 +22,7 @@ import {
   PopoverAnchor,
 } from "reka-ui";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   ApiClientError,
   createDoc,
@@ -47,23 +43,36 @@ import { useAuthStore } from "../stores/auth";
 import { useOpeningStore } from "../stores/opening";
 import { usePaletteStore } from "../stores/palette";
 import { useDocSessionStore } from "../stores/session";
+import { useShellStore } from "../stores/shell";
 import { useTeamsStore } from "../stores/teams";
 import { useSuggestionsStore } from "../stores/suggestions";
 import { preloadEditor } from "../utils/preload";
 import { teamLabel } from "../utils/teams";
-import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
 import FolderDialog, { type FolderAction } from "./FolderDialog.vue";
 import ListActions, { type ListAction } from "./ListActions.vue";
-import NotificationsBell from "./NotificationsBell.vue";
 
+const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const session = useDocSessionStore();
+const shell = useShellStore();
 const palette = usePaletteStore();
 const teams = useTeamsStore();
 const opening = useOpeningStore();
-const space = ref("all");
+const space = ref(route.query["space"] === "trash" ? "trash" : "all");
 const inTrash = computed(() => space.value === "trash");
+const recentCards = computed(() =>
+  !inTrash.value && !filtering.value && space.value === "all"
+    ? [...docs.value]
+        .filter((d) => d.trashedAt === null)
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+        .slice(0, 4)
+    : [],
+);
+watch(() => route.query["space"], (nextSpace) => {
+  const target = nextSpace === "trash" ? "trash" : "all";
+  if (space.value !== target) selectSpace(target);
+});
 const activeTeamId = computed(() => teams.mine.find(team => team.id === space.value)?.id);
 const tabs = computed(() => [
   { id: "all", name: t("common.all") },
@@ -99,8 +108,6 @@ const compactActions = ref(menuQuery.matches);
 function updateActions() {
   compactActions.value = menuQuery.matches;
 }
-
-const signingOut = ref<boolean>(false);
 
 const PAGE_SIZE = 50;
 
@@ -259,7 +266,7 @@ async function refreshFolders() {
 async function folderSaved() {
   folderAction.value = null;
   await nextTick();
-  await keepFocus(() => Promise.all([refreshFolders(), loadDocs()]));
+  await keepFocus(() => Promise.all([refreshFolders(), loadDocs(), shell.refreshTree()]));
 }
 
 /** Refreshing the list can remove the focused row. Continue from the row that takes its place. */
@@ -296,26 +303,6 @@ const countLabel = computed(() =>
 );
 
 const hasActiveFilters = computed(() => filtering.value || space.value !== "all");
-
-const showSignedInAccount = computed(
-  () => !auth.devOpenAccess && auth.authenticated && auth.user !== null,
-);
-
-async function handleSignOut(): Promise<void> {
-  if (signingOut.value) {
-    return;
-  }
-  signingOut.value = true;
-  errorMessage.value = null;
-  try {
-    await auth.signOut();
-    await router.push({ name: "login" });
-  } catch (err) {
-    errorMessage.value = formatError(err);
-  } finally {
-    signingOut.value = false;
-  }
-}
 
 function formatError(err: unknown): string {
   if (err instanceof ApiClientError) {
@@ -844,22 +831,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="paraph-shell">
-    <header class="app-header home-header docs-home-header">
+    <header class="app-header home-header docs-home-header shell-topbar">
       <div class="header-left">
-        <span class="brand-lockup">
-          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-          <span>Paraph</span>
-        </span>
-        <span class="crumb-sep">/</span>
-        <span class="home-crumb">{{ t("common.documents") }}</span>
+        <button
+          v-if="shell.showTopToggle"
+          type="button"
+          class="btn btn-ghost btn-icon sidebar-open-btn"
+          data-testid="btn-open-sidebar"
+          :aria-label="t('sidebar.expand')"
+          :title="t('sidebar.expand')"
+          @click="shell.toggleSidebar()"
+        >
+          <PanelLeft :size="16" />
+        </button>
+        <span class="home-crumb">{{ inTrash ? t("common.trash") : t("common.documents") }}</span>
       </div>
 
       <div class="header-right">
-        <RouterLink v-if="auth.authenticated || auth.devOpenAccess" :to="{ name: 'calendar' }" class="btn btn-ghost home-calendar-link" data-testid="link-calendar"><CalendarDays :size="14" /><span>{{ t("common.calendar") }}</span></RouterLink>
-        <RouterLink v-if="auth.user?.isInstanceAdmin" to="/admin" class="btn btn-ghost home-admin-link" data-testid="link-admin-console">{{ t("common.admin") }}</RouterLink>
-        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost home-tokens-link" data-testid="link-api-tokens"><KeyRound :size="14" /><span>{{ t("common.apiMcp") }}</span></RouterLink>
-        <CommandPaletteTrigger />
-
         <button
           type="button"
           class="btn btn-ghost home-import-doc"
@@ -868,46 +856,6 @@ onBeforeUnmount(() => {
           @click="importInput?.click()"
         ><Upload :size="14" /><span>{{ t("home.importMd") }}</span></button>
         <input ref="importInput" type="file" accept=".md,.markdown,text/markdown" hidden @change="handleImportDoc" />
-
-        <NotificationsBell v-if="auth.authenticated || auth.devOpenAccess" />
-
-        <button
-          type="button"
-          class="btn btn-ghost btn-icon"
-          data-testid="toggle-theme"
-          :aria-label="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
-          :title="session.theme === 'light' ? t('theme.switchToDark') : t('theme.switchToLight')"
-          @click="session.toggleTheme()"
-        >
-          <Moon v-if="session.theme === 'light'" :size="14" />
-          <Sun v-else :size="14" />
-        </button>
-
-        <template v-if="showSignedInAccount && auth.user">
-          <span
-            class="user-account-pill"
-            :title="auth.user.email"
-            data-testid="header-user-badge"
-          >
-            <span
-              :class="['avatar', 'user-pill-avatar', slotClass(auth.user.colorIndex)]"
-            >
-              {{ initialsFor(auth.user.displayName) }}
-            </span>
-            <span class="sr-only">{{ localizeSystemName(auth.user.displayName) }}</span>
-          </span>
-          <button
-            type="button"
-            class="btn btn-ghost btn-icon home-sign-out"
-            :aria-label="t('auth.signOut')"
-            :title="t('auth.signOut')"
-            :disabled="signingOut"
-            data-testid="btn-sign-out"
-            @click="handleSignOut"
-          >
-            <LogOut :size="14" />
-          </button>
-        </template>
 
         <div class="home-create-actions">
           <button
@@ -938,7 +886,7 @@ onBeforeUnmount(() => {
       <div class="home-container">
         <div class="home-hero">
           <div>
-            <h1 class="home-title">{{ t("common.documents") }}</h1>
+            <h1 class="home-title">{{ inTrash ? t("common.trash") : t("common.documents") }}</h1>
             <RouterLink v-if="isNativeMobile()" to="/connect" class="btn btn-ghost native-switch">
               {{ t("auth.switchServer") }}
             </RouterLink>
@@ -948,6 +896,32 @@ onBeforeUnmount(() => {
             <FolderPlus :size="15" />{{ t("home.newFolder") }}
           </button>
         </div>
+
+        <section v-if="recentCards.length" class="home-recent-section" :aria-label="t('sidebar.recent')">
+          <h2 class="home-section-label">{{ t("sidebar.recent") }}</h2>
+          <div class="home-recent-grid">
+            <button
+              v-for="doc in recentCards"
+              :key="'card-' + doc.id"
+              type="button"
+              class="home-recent-card"
+              @click="handleRowClick(doc)"
+            >
+              <div class="home-recent-card-head">
+                <FileText :size="15" class="home-recent-icon" aria-hidden="true" />
+                <span class="home-recent-title">{{ doc.title }}</span>
+              </div>
+              <p class="home-recent-excerpt">{{ excerptText(doc.excerpt) || "—" }}</p>
+              <div class="home-recent-meta">
+                <span :class="['avatar', 'avatar-sm', slotClass(doc.ownerColorIndex)]" aria-hidden="true">
+                  {{ initialsFor(doc.ownerName) }}
+                </span>
+                <time class="tabular" :datetime="doc.updatedAt">{{ formatRelativeTime(doc.updatedAt) }}</time>
+                <span v-if="reviewLabel(doc.reviewStatus)" class="badge" :class="doc.reviewStatus">{{ reviewLabel(doc.reviewStatus) }}</span>
+              </div>
+            </button>
+          </div>
+        </section>
 
         <div class="space-tabs" role="tablist" :aria-label="t('home.spacesAria')" @keydown="navigateTabs">
           <button v-for="tab in tabs" :id="`space-${tab.id}`" :key="tab.id"

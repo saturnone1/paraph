@@ -13,6 +13,7 @@ import { useCommentsStore } from "../stores/comments";
 import { useAuthStore } from "../stores/auth";
 import { useApprovalsStore } from "../stores/approvals";
 import { useDocSessionStore } from "../stores/session";
+import { useShellStore } from "../stores/shell";
 import { useVersionsStore } from "../stores/versions";
 import CommandPaletteTrigger from "./CommandPaletteTrigger.vue";
 import ExportImportMenu from "./ExportImportMenu.vue";
@@ -35,9 +36,15 @@ const emit = defineEmits<{
 const router = useRouter();
 const auth = useAuthStore();
 const session = useDocSessionStore();
+const shell = useShellStore();
 const comments = useCommentsStore();
 const approvals = useApprovalsStore();
 const history = useVersionsStore();
+const inAppShell = computed(() => auth.authenticated || auth.devOpenAccess);
+const spaceCrumb = computed(() => {
+  if (!session.docTeamId) return t("common.personal");
+  return teams.mine.find((team) => team.id === session.docTeamId)?.name ?? t("common.team");
+});
 const canReadHistory = computed(() =>
   session.docUuid && !session.docTrashed && !session.accessRevoked && !session.accessDenied &&
   !["ERR_EPOCH_STALE", "ERR_RESTORE_EPOCH", "ERR_WRITE_REVOKED"].includes(session.syncError?.code ?? ""),
@@ -133,18 +140,35 @@ const statusLabel = computed(() => {
 </script>
 
 <template>
-  <header class="app-header editor-header">
+  <header class="app-header editor-header" :class="{ 'shell-topbar': inAppShell }">
     <div class="header-left">
-      <RouterLink
-        to="/"
-        class="brand-lockup brand-link"
-        data-testid="nav-docs-home"
-        aria-label="Paraph"
+      <button
+        v-if="inAppShell && shell.showTopToggle"
+        type="button"
+        class="btn btn-ghost btn-icon sidebar-open-btn"
+        data-testid="btn-open-sidebar"
+        :aria-label="t('sidebar.expand')"
+        :title="t('sidebar.expand')"
+        @click="shell.toggleSidebar()"
       >
-        <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
-        <span>Paraph</span>
-      </RouterLink>
-      <span class="crumb-sep">/</span>
+        <PanelLeft :size="16" />
+      </button>
+      <template v-if="!inAppShell">
+        <RouterLink
+          to="/"
+          class="brand-lockup brand-link"
+          data-testid="nav-docs-home"
+          aria-label="Paraph"
+        >
+          <svg width="20" height="20" aria-hidden="true"><use href="#icon-paraph" /></svg>
+          <span>Paraph</span>
+        </RouterLink>
+        <span class="crumb-sep">/</span>
+      </template>
+      <template v-else>
+        <RouterLink to="/" class="topbar-space-crumb">{{ spaceCrumb }}</RouterLink>
+        <span class="crumb-sep">/</span>
+      </template>
 
       <DocumentTitle />
 
@@ -198,7 +222,7 @@ const statusLabel = computed(() => {
         </span>
       </div>
 
-      <NotificationsBell v-if="auth.authenticated || auth.devOpenAccess" />
+      <NotificationsBell v-if="!inAppShell && (auth.authenticated || auth.devOpenAccess)" />
 
       <button
         v-if="canReadHistory"
@@ -228,7 +252,7 @@ const statusLabel = computed(() => {
         <span class="sr-only">{{ t("editor.commentsAria", { open: comments.open.length, resolved: comments.resolved.length }) }}</span>
       </button>
 
-      <CommandPaletteTrigger />
+      <CommandPaletteTrigger v-if="!inAppShell" />
 
       <ExportImportMenu
         v-if="canReadHistory"
@@ -252,7 +276,7 @@ const statusLabel = computed(() => {
           <button v-if="canMove" class="btn btn-ghost btn-icon header-action" :title="t('home.moveToFolder')" :aria-label="t('home.moveToFolder')"
             @click="utilitiesOpen = false; moving = true"><FolderInput :size="15" /><span v-if="useUtilityMenu">{{ t("home.moveToFolder") }}</span></button>
           <button
-            v-if="canToggleDocs"
+            v-if="canToggleDocs && !inAppShell"
             type="button"
             class="btn btn-ghost btn-icon header-action"
             data-testid="toggle-documents-btn"
@@ -296,7 +320,7 @@ const statusLabel = computed(() => {
           </button>
 
           <RouterLink
-            v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)"
+            v-if="!inAppShell && !auth.demo && (auth.authenticated || auth.devOpenAccess)"
             :to="{ name: 'api-tokens' }"
             class="btn btn-ghost btn-icon header-action header-api-mcp"
             :aria-label="useUtilityMenu ? undefined : t('common.apiMcp')"
@@ -309,6 +333,7 @@ const statusLabel = computed(() => {
           </RouterLink>
 
           <button
+            v-if="!inAppShell"
             type="button"
             class="btn btn-ghost btn-icon header-action"
             data-testid="toggle-theme"
@@ -321,7 +346,7 @@ const statusLabel = computed(() => {
             <span v-if="useUtilityMenu">{{ session.theme === "light" ? t("theme.dark") : t("theme.light") }}</span>
           </button>
 
-          <template v-if="showSignedInAccount && auth.user">
+          <template v-if="!inAppShell && showSignedInAccount && auth.user">
             <span
               v-if="!useUtilityMenu"
               class="user-account-pill"
