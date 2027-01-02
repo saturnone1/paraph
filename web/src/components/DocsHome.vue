@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronRight, Folder as FolderIcon, FolderInput, FolderPlus,
   FileText,
+  KeyRound,
   LogOut,
   Moon,
   Pencil,
@@ -856,7 +857,7 @@ onBeforeUnmount(() => {
       <div class="header-right">
         <RouterLink v-if="auth.authenticated || auth.devOpenAccess" :to="{ name: 'calendar' }" class="btn btn-ghost home-calendar-link" data-testid="link-calendar"><CalendarDays :size="14" /><span>{{ t("common.calendar") }}</span></RouterLink>
         <RouterLink v-if="auth.user?.isInstanceAdmin" to="/admin" class="btn btn-ghost home-admin-link" data-testid="link-admin-console">{{ t("common.admin") }}</RouterLink>
-        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost home-tokens-link" data-testid="link-api-tokens">{{ t("common.apiMcp") }}</RouterLink>
+        <RouterLink v-if="!auth.demo && (auth.authenticated || auth.devOpenAccess)" :to="{ name: 'api-tokens' }" class="btn btn-ghost home-tokens-link" data-testid="link-api-tokens"><KeyRound :size="14" /><span>{{ t("common.apiMcp") }}</span></RouterLink>
         <CommandPaletteTrigger />
 
         <button

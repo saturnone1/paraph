@@ -60,10 +60,10 @@ const undoShortcut = isApple ? "⌘Z" : "Ctrl+Z";
 const redoShortcut = isApple ? "⇧⌘Z" : "Ctrl+Shift+Z";
 const suggestions = useSuggestionsStore();
 const marks = computed(() => [
-  { name: "bold" as const, title: t("toolbar.bold"), icon: Bold },
-  { name: "italic" as const, title: t("toolbar.italic"), icon: Italic },
-  { name: "strike" as const, title: t("toolbar.strike"), icon: Strikethrough },
-  { name: "code" as const, title: t("toolbar.inlineCode"), icon: Code },
+  { name: "bold" as const, title: t("toolbar.bold"), icon: Bold, shortcut: "Control+B Meta+B" },
+  { name: "italic" as const, title: t("toolbar.italic"), icon: Italic, shortcut: "Control+I Meta+I" },
+  { name: "strike" as const, title: t("toolbar.strike"), icon: Strikethrough, shortcut: "Control+Shift+S Meta+Shift+S" },
+  { name: "code" as const, title: t("toolbar.inlineCode"), icon: Code, shortcut: "Control+E Meta+E" },
 ]);
 const linkOpen = ref(false);
 const selectionLink = ref(false);
@@ -371,6 +371,8 @@ function setBlockStyle(event: Event): void {
         type="button"
         class="tool-btn"
         :title="t('toolbar.undo', { shortcut: undoShortcut })"
+        :aria-label="t('toolbar.undo', { shortcut: undoShortcut })"
+        aria-keyshortcuts="Control+Z Meta+Z"
         data-testid="btn-undo"
         :disabled="isMutationDisabled || (!session.canUndo && suggestions.checkpoint?.redo !== false)"
         @mousedown.prevent
@@ -382,6 +384,8 @@ function setBlockStyle(event: Event): void {
         type="button"
         class="tool-btn"
         :title="t('toolbar.redo', { shortcut: redoShortcut })"
+        :aria-label="t('toolbar.redo', { shortcut: redoShortcut })"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
         data-testid="btn-redo"
         :disabled="isMutationDisabled || (!session.canRedo && !suggestions.checkpoint?.redo)"
         @mousedown.prevent
@@ -412,7 +416,7 @@ function setBlockStyle(event: Event): void {
         v-for="mark in marks" :key="mark.name"
         type="button" class="tool-btn"
         :class="{ 'is-active': editor?.isActive(mark.name) }" :aria-pressed="editor?.isActive(mark.name) ?? false"
-        :title="mark.title" :aria-label="mark.title"
+        :title="mark.title" :aria-label="mark.title" :aria-keyshortcuts="mark.shortcut"
         :data-testid="'btn-' + mark.name"
         :disabled="isInlineFormatDisabled"
         @mousedown.prevent
@@ -456,6 +460,7 @@ function setBlockStyle(event: Event): void {
         :class="['tool-btn', editor?.isActive('codeBlock') ? 'is-active' : '']"
         :aria-pressed="editor?.isActive('codeBlock') ?? false"
         :title="t('toolbar.codeBlock')"
+        :aria-label="t('toolbar.codeBlock')"
         data-testid="btn-code-block"
         :disabled="isBlockMutationDisabled"
         @mousedown.prevent
@@ -471,6 +476,7 @@ function setBlockStyle(event: Event): void {
         :class="['tool-btn', editor?.isActive('heading', { level: 1 }) ? 'is-active' : '']"
         :aria-pressed="editor?.isActive('heading', { level: 1 }) ?? false"
         :title="t('toolbar.heading1')"
+        :aria-label="t('toolbar.heading1')"
         data-testid="btn-h1"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -483,6 +489,7 @@ function setBlockStyle(event: Event): void {
         :class="['tool-btn', editor?.isActive('heading', { level: 2 }) ? 'is-active' : '']"
         :aria-pressed="editor?.isActive('heading', { level: 2 }) ?? false"
         :title="t('toolbar.heading2')"
+        :aria-label="t('toolbar.heading2')"
         data-testid="btn-h2"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -496,6 +503,7 @@ function setBlockStyle(event: Event): void {
         :class="['tool-btn', editor?.isActive('bulletList') ? 'is-active' : '']"
         :aria-pressed="editor?.isActive('bulletList') ?? false"
         :title="t('toolbar.bulletList')"
+        :aria-label="t('toolbar.bulletList')"
         data-testid="btn-bullet-list"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -508,6 +516,7 @@ function setBlockStyle(event: Event): void {
         :class="['tool-btn', editor?.isActive('orderedList') ? 'is-active' : '']"
         :aria-pressed="editor?.isActive('orderedList') ?? false"
         :title="t('toolbar.orderedList')"
+        :aria-label="t('toolbar.orderedList')"
         data-testid="btn-ordered-list"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -520,6 +529,7 @@ function setBlockStyle(event: Event): void {
         :class="['tool-btn', editor?.isActive('taskList') ? 'is-active' : '']"
         :aria-pressed="editor?.isActive('taskList') ?? false"
         :title="t('toolbar.taskList')"
+        :aria-label="t('toolbar.taskList')"
         data-testid="btn-task-list"
         :disabled="isMutationDisabled"
         @mousedown.prevent
@@ -531,6 +541,7 @@ function setBlockStyle(event: Event): void {
         type="button"
         :class="['tool-btn', editor?.isActive('table') ? 'is-active' : '']"
         :title="t('toolbar.insertTable')"
+        :aria-label="t('toolbar.insertTable')"
         data-testid="btn-table"
         :disabled="isBlockMutationDisabled"
         @mousedown.prevent

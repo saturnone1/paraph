@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { teamLabel } from "../utils/teams";
-import { ArrowLeft, Moon, Sun } from "lucide-vue-next";
+import { ArrowLeft, Bot, Check, Moon, ShieldCheck, Sun } from "lucide-vue-next";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
@@ -252,6 +252,27 @@ const setupSnippets = computed(() => {
               <code>{{ revealed.rawToken }}</code>
               <ApiTokenCopyButton :value="revealed.rawToken" :label="t('tokens.tokenLabel')" />
             </div>
+          </section>
+
+          <section class="admin-card mcp-overview" aria-labelledby="mcp-overview-heading">
+            <div class="mcp-overview-head">
+              <span class="mcp-overview-icon" aria-hidden="true"><Bot :size="18" /></span>
+              <div>
+                <h2 id="mcp-overview-heading">{{ t("tokens.mcpOverviewTitle") }}</h2>
+                <p>{{ t("tokens.mcpOverviewBody") }}</p>
+              </div>
+            </div>
+            <div v-if="endpoint" class="mcp-endpoint-line">
+              <span class="badge badge-ok">Streamable HTTP</span>
+              <code>{{ endpoint }}</code>
+              <ApiTokenCopyButton :value="endpoint" :label="t('tokens.mcpEndpointLabel')" />
+            </div>
+            <p v-else-if="loading" class="admin-muted" role="status">{{ t("tokens.loadingSetup") }}</p>
+            <ul class="mcp-capability-list">
+              <li><ShieldCheck :size="14" aria-hidden="true" />{{ t("tokens.mcpCapabilitySuggest") }}</li>
+              <li><Check :size="14" aria-hidden="true" />{{ t("tokens.mcpCapabilityScope") }}</li>
+              <li><Check :size="14" aria-hidden="true" />{{ t("tokens.mcpCapabilityAudit") }}</li>
+            </ul>
           </section>
 
           <div class="token-setup-grid">

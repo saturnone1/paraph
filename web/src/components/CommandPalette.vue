@@ -105,6 +105,10 @@ const rows = computed(() => groups.value.flatMap((group) =>
   group.id === "documents" && !documentsCurrent.value ? [] : group.rows));
 const activeRow = computed(() => rows.value[activeIndex.value]);
 const rowId = (id: string) => `palette-option-${id}`;
+function highlightRow(id: string) {
+  const index = rows.value.findIndex((row) => row.id === id);
+  if (index >= 0) activeIndex.value = index;
+}
 
 watch([() => palette.open, () => query.value.trim(), () => palette.canSearch], ([open, term, search], _, onCleanup) => {
   searchError.value = "";
@@ -250,6 +254,7 @@ function closeFocus(event: Event) {
                 tabindex="-1"
                 :disabled="group.id === 'documents' && !documentsCurrent"
                 :aria-selected="activeRow?.id === row.id"
+                @pointerenter="highlightRow(row.id)"
                 @pointerdown.prevent
                 @click="choose(row)"
               >
@@ -263,6 +268,11 @@ function closeFocus(event: Event) {
         <p v-if="searchError || (!loading && !rows.length)" class="palette-status" role="status">
           {{ searchError || t("palette.noMatches") }}
         </p>
+        <div class="palette-footer" aria-hidden="true">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {{ t("palette.hintNavigate") }}</span>
+          <span><kbd>↵</kbd> {{ t("palette.hintSelect") }}</span>
+          <span><kbd>Esc</kbd> {{ t("palette.hintClose") }}</span>
+        </div>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>

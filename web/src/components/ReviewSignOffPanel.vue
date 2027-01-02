@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AuthorAvatar from "./AuthorAvatar.vue";
 import AuthorName from "./AuthorName.vue";
-import { AlertTriangle, Check, ShieldCheck, X } from "lucide-vue-next";
+import { AlertTriangle, Bot, Check, Clock3, ShieldCheck, X } from "lucide-vue-next";
 import { DialogClose, DialogContent, DialogDescription, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { listDocTeams, type ApprovalDecision, type ApprovalReviewer, type DocTeamGrantRecord } from "../api/client";
@@ -46,6 +46,9 @@ const candidates = computed(() => eligible.value.filter(member =>
 ));
 const requested = computed(() => selected.value.filter(id => eligible.value.some(member => member.userId === id)));
 const isReviewer = computed(() => approvals.reviewers.some(reviewer => reviewer.reviewerId === auth.user?.id));
+const progressPercent = computed(() => approvals.reviewers.length
+  ? Math.round((approvals.signed / approvals.reviewers.length) * 100)
+  : 0);
 
 const statuses = computed<Record<ApprovalReviewer["status"], { label: string; style: string }>>(() => ({
   pending: { label: t("review.pending"), style: "" },
@@ -116,20 +119,26 @@ onMounted(() => {
 
         <div class="signoff-body">
           <div class="signoff-status">
-            <span class="badge" :class="{
+            <span class="badge signoff-status-badge" :class="{
               'badge-review': approvals.reviewStatus === 'in_review' || approvals.reviewStatus === 'approved_outdated',
               'badge-ok': approvals.reviewStatus === 'approved',
               'badge-danger': approvals.reviewStatus === 'changes_requested',
-            }">{{ approvals.label }}</span>
+            }">
+              <Check v-if="approvals.reviewStatus === 'approved'" :size="12" aria-hidden="true" />
+              <AlertTriangle v-else-if="approvals.reviewStatus === 'approved_outdated' || approvals.reviewStatus === 'changes_requested'" :size="12" aria-hidden="true" />
+              <ShieldCheck v-else :size="12" aria-hidden="true" />
+              {{ approvals.label }}
+            </span>
             <button
               v-if="approvals.reviewStatus === 'approved_outdated'"
               type="button"
-              class="btn"
+              class="btn signoff-diff-button"
+              :aria-pressed="approvals.showDiff"
               :disabled="approvals.loadingDiff"
               @click="approvals.loadDiff(session.docUuid)"
-            >{{ t("review.diffSinceApproval") }}</button>
+            ><AlertTriangle :size="13" aria-hidden="true" />{{ t("review.diffSinceApproval") }}</button>
           </div>
-          <p v-if="approvals.reviewAgain" role="alert">{{ t("review.changedAgain") }}</p>
+          <p v-if="approvals.reviewAgain" class="signoff-stale-notice" role="alert"><AlertTriangle :size="14" aria-hidden="true" /><span>{{ t("review.changedAgain") }}</span></p>
           <p v-if="approvals.error" class="history-muted badge-danger" role="alert">{{ approvals.error }}</p>
           <AuthorDiff v-if="changedSinceClick && !approvals.showDiff" :blocks="changedSinceClick" />
           <AuthorDiff v-if="approvals.diff" :blocks="approvals.diff" />
@@ -151,13 +160,23 @@ onMounted(() => {
               <span v-if="approvals.reviewers.length" class="count-pill">{{ t("review.signedCount", { signed: approvals.signed, total: approvals.reviewers.length }) }}</span>
             </div>
             <p v-if="!approvals.reviewers.length && !approvals.loading" class="history-muted">{{ t("review.noReviewRequested") }}</p>
-            <div v-for="reviewer in approvals.reviewers" :key="reviewer.id" class="signoff-reviewer">
+            <div v-if="approvals.reviewers.length" class="signoff-progress" role="progressbar" :aria-label="t('review.progressAria')"
+              aria-valuemin="0" :aria-valuemax="approvals.reviewers.length" :aria-valuenow="approvals.signed">
+              <span :style="{ width: progressPercent + '%' }" />
+            </div>
+            <div v-for="reviewer in approvals.reviewers" :key="reviewer.id" class="signoff-reviewer" :class="'signoff-reviewer--' + reviewer.status">
               <div class="signoff-row">
                 <span class="signoff-person">
                   <AuthorAvatar aria-hidden="true" class="avatar-sm" :class="slotClass(reviewer.colorIndex)" :name="reviewer.reviewerName" :agent="!!reviewer.decidedByTokenId" />
                   <AuthorName :name="reviewer.reviewerName" :agent="!!reviewer.decidedByTokenId" />
+                  <span v-if="reviewer.decidedByTokenId" class="badge agent-badge"><Bot :size="10" aria-hidden="true" />{{ t("common.agent") }}</span>
                 </span>
-                <span class="badge" :class="statuses[reviewer.status].style">{{ statuses[reviewer.status].label }}</span>
+                <span class="badge signoff-reviewer-status" :class="statuses[reviewer.status].style">
+                  <Clock3 v-if="reviewer.status === 'pending'" :size="12" aria-hidden="true" />
+                  <Check v-else-if="reviewer.status === 'approved'" :size="12" aria-hidden="true" />
+                  <AlertTriangle v-else :size="12" aria-hidden="true" />
+                  {{ statuses[reviewer.status].label }}
+                </span>
               </div>
               <div class="signoff-meta history-muted">
                 <span v-if="reviewer.versionId">{{ t("review.approvedVersionPrefix") }}<code :title="reviewer.versionId">{{ versionReference(reviewer.versionId) }}</code> · </span>

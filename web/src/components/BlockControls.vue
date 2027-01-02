@@ -116,12 +116,33 @@ function run(index: number, target: number | null) {
   }
 }
 
+function menuKeydown(event: KeyboardEvent) {
+  if (!open.value) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    reset();
+    props.editor.view.focus();
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const buttons = Array.from(menu.value?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
+  if (!buttons.length) return;
+  event.preventDefault();
+  const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next = event.key === "Home" ? 0
+    : event.key === "End" ? buttons.length - 1
+      : (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+}
+
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || event.defaultPrevented) return;
   if (event.key === "Escape" && (open.value || press)) {
     reset();
     props.editor.view.focus();
     event.preventDefault();
+    event.stopPropagation();
     return;
   }
   if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey ||
@@ -158,15 +179,15 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="handle" class="block-controls" @click.stop>
     <button type="button" class="tool-btn block-grip" :style="{ top: handle.top + 'px' }"
-      :title="t('block.gripTitle')" :aria-label="t('block.actionsAria')" :aria-expanded="open"
+      :title="t('block.gripTitle')" :aria-label="t('block.actionsAria')" :aria-expanded="open" aria-haspopup="menu" aria-controls="block-actions-menu"
       @pointerdown.prevent="start" @pointermove="drag" @pointerup="finish" @pointercancel="reset" @click="toggle"
     ><GripVertical :size="16" /></button>
-    <div v-if="open" ref="menu" class="block-menu" role="group" :aria-label="t('block.actionsAria')" :style="{ top: handle.top + (above ? -4 : 28) + 'px', transform: above ? 'translateY(-100%)' : undefined }">
-      <button type="button" :disabled="handle.index === 0" :aria-label="t('block.moveUp')" aria-keyshortcuts="Alt+Shift+ArrowUp"
+    <div v-if="open" id="block-actions-menu" ref="menu" class="block-menu" role="menu" aria-orientation="vertical" :aria-label="t('block.actionsAria')" :style="{ top: handle.top + (above ? -4 : 28) + 'px', transform: above ? 'translateY(-100%)' : undefined }" @keydown="menuKeydown">
+      <button type="button" role="menuitem" :disabled="handle.index === 0" :aria-label="t('block.moveUp')" aria-keyshortcuts="Alt+Shift+ArrowUp"
         @click="run(handle.index, handle.index - 1)"><ArrowUp :size="14" /> {{ t("block.moveUp") }} <kbd>Alt ⇧ ↑</kbd></button>
-      <button type="button" :disabled="handle.index === editor.state.doc.childCount - 1" :aria-label="t('block.moveDown')" aria-keyshortcuts="Alt+Shift+ArrowDown"
+      <button type="button" role="menuitem" :disabled="handle.index === editor.state.doc.childCount - 1" :aria-label="t('block.moveDown')" aria-keyshortcuts="Alt+Shift+ArrowDown"
         @click="run(handle.index, handle.index + 1)"><ArrowDown :size="14" /> {{ t("block.moveDown") }} <kbd>Alt ⇧ ↓</kbd></button>
-      <button type="button" @click="run(handle.index, null)"><Trash2 :size="14" /> {{ t("common.delete") }}</button>
+      <button type="button" role="menuitem" class="block-menu-danger" @click="run(handle.index, null)"><Trash2 :size="14" /> {{ t("common.delete") }}</button>
     </div>
     <div v-if="drop" class="block-drop" :style="{ top: drop.top + 'px' }" />
   </div>
